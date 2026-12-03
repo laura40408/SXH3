@@ -61,7 +61,8 @@ import { createMerch } from './merch.js'
       return Promise.resolve({ ok: true })
     }
     if (isPages) {
-      return method === 'listRuns' ? getPublicSchedule() : Promise.reject(new Error('請前往正式報到頁。'))
+      if (method === 'listRuns') return getPublicSchedule()
+      return requestPublicForm(method, data)
     }
     return new Promise((resolve, reject) => {
       if (!bridge?.run) return reject(new Error('報到服務尚未連線。'))
@@ -71,6 +72,28 @@ import { createMerch } from './merch.js'
       else if (method === 'submitPreorder') runner.submitPreorder(data)
       else runner.submitCheckIn(data)
     })
+  }
+
+  async function requestPublicForm(method, data) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20000)
+    try {
+      const catalog = method === 'listMerch'
+      // Cross-origin form submissions use a simple POST and read the JSON result after Google's redirect.
+      const response = await fetch(catalog ? endpoint + '?view=merch-catalog' : endpoint, {
+        credentials: 'omit',
+        signal: controller.signal,
+        ...(catalog ? {} : { method: 'POST', body: JSON.stringify({ action: method, payload: data }) }),
+      })
+      if (!response.ok) throw new Error('Invalid response')
+      const result = await response.json()
+      if (typeof result?.ok !== 'boolean') throw new Error('Invalid response')
+      return result
+    } catch {
+      throw new Error('服務暫時無法連線，請稍後重試。')
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   function getPublicSchedule() {
@@ -123,8 +146,6 @@ import { createMerch } from './merch.js'
   const publicCheckInUrl = (baseUrl, runId) => baseUrl + '?run=' + encodeURIComponent(runId)
 
   function externalRoute(destination) {
-    if (isPages && destination === 'merch') return endpoint + '?view=merch'
-    if (isPages && destination.startsWith('check-in/')) return publicCheckInUrl(endpoint, destination.slice('check-in/'.length))
     if (isForm && pagesUrl && (destination === '' || destination === 'runs' || destination === 'runs/past')) return pagesUrl + (destination ? '#' + destination : '')
     return ''
   }
@@ -226,7 +247,6 @@ import { createMerch } from './merch.js'
       '<div class="page-heading"><h1>跑步報到</h1></div>' + demoBadge
     if (!specific) return heading + availableCheckIns(upcoming) + '</section>'
     if (loading || listError || !run) return heading + statePanel('找不到可報到的跑次。') + '</section>'
-    if (isPages) return heading + runDetails(run, { showDetail: false }) + '</section>'
     return heading + '<div class="check-layout"><div class="check-context">' + runDetails(run, { showAction: false }) + '</div>' +
       (isOpen(run) ? '<div class="form-card"><h2>填寫報到資料</h2><form id="check-in-form" data-run-id="' + escape(run.id) + '" novalidate>' +
       input('name', '姓名', 'Name', 'type="text" maxlength="60" placeholder="請輸入姓名"') +
@@ -270,10 +290,7 @@ import { createMerch } from './merch.js'
     qrRun = loading || listError ? null : checkInPage || runDetail ? run : grouped.upcoming[0]
     qrButton.disabled = !qrRun || !isOpen(qrRun)
     if (moveFocus && qrDialog.open) qrDialog.close()
-    if (merchPage && isPages) {
-      main.innerHTML = '<section class="shell section page"><div class="page-heading"><h1>超亂小物預購</h1></div>' +
-        routeLink('merch', '開始預購', 'button primary') + '</section>'
-    } else if (merchPage) {
+    if (merchPage) {
       main.innerHTML = merch.markup()
       queueMicrotask(() => merch.load())
     } else if (checkInPage) main.innerHTML = checkIn(run, specific, grouped.upcoming)
@@ -316,7 +333,8 @@ import { createMerch } from './merch.js'
     document.querySelector('#qr-run').textContent = '第 ' + qrRun.id + ' 跑 · ' + qrRun.date
     canvas.hidden = true
     const content = isDemo ? 'SXH3 Demo - Run ' + qrRun.id + ' - Preview QR only' :
-      shareEndpoint ? publicCheckInUrl(shareEndpoint, qrRun.id) : ''
+      isPages ? new URL('#' + checkInRoute(qrRun.id), window.location.href).href :
+        shareEndpoint ? publicCheckInUrl(shareEndpoint, qrRun.id) : ''
     if (!content) message.textContent = '正式報到網址尚未設定。'
     else {
       try {
