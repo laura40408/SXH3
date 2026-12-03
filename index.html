@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-Hant" data-mode="pages">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#111810">
+    <meta name="description" content="查看超亂團跑次、報名報到及預購團服小物。">
+    <link rel="icon" href="./logo.jpg" type="image/jpeg">
+    <title>SXH3 超亂團｜跑次、報到與小物預購</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <a class="skip" href="#content">跳至主要內容</a>
+    <header class="site-header">
+      <div class="shell header-inner">
+        <a class="brand" data-route="" href="#" aria-label="SXH3 超亂團首頁">
+          <img src="./logo.jpg" alt="" width="44" height="44">
+          <span><strong>SXH3</strong><span>超亂團</span></span>
+        </a>
+        <nav aria-label="主要導覽">
+          <a class="nav-home" data-route="" href="#">首頁</a>
+          <a data-route="runs" href="#runs">跑次總覽</a>
+          <a class="nav-merch" data-route="merch" href="#merch">小物預購</a>
+          <a class="nav-check" data-route="check-in" href="#check-in">我要報到</a>
+          <button class="nav-qr" id="show-check-in-qr" type="button" aria-haspopup="dialog" aria-controls="check-in-qr" aria-label="開啟報到 QR Code" disabled>
+            <span aria-hidden="true">QR</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+    <main id="content" tabindex="-1"></main>
+    <footer class="site-footer">
+      <div class="shell footer-inner">
+        <strong>SXH3 <span>超亂團</span></strong>
+        <p>Super X Hash House Harriers</p>
+      </div>
+    </footer>
+    <dialog class="qr-dialog" id="check-in-qr" aria-labelledby="qr-title">
+      <div class="qr-dialog-heading">
+        <div>
+          <h2 id="qr-title">報到 QR Code</h2>
+          <p id="qr-run"></p>
+        </div>
+        <form method="dialog">
+          <button class="qr-close" type="submit" aria-label="關閉 QR Code" autofocus>×</button>
+        </form>
+      </div>
+      <canvas id="qr-image" class="qr-image" role="img" aria-label="跑次報到 QR Code" hidden></canvas>
+      <p class="qr-message" id="qr-message"></p>
+    </dialog>
+    <noscript><p class="shell">請開啟 JavaScript 以查看跑次、報到與小物預購。</p></noscript>
+    <script src="./config.js"></script>
+    <script src="./vendor/qrcode.js"></script>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
