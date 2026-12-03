@@ -48,7 +48,7 @@ export const SXH3 = (() => {
   }
   const engravingLimit = 24
   const isWineCup = (sku, name) => String(sku).toUpperCase() === 'WINECUP' || String(name).includes('不鏽鋼紅酒杯')
-  function validatePreorder(payload, products) {
+  function validatePreorder(payload, products, now = Date.now()) {
     const text = (key) => typeof payload?.[key] === 'string' ? payload[key].trim() : ''
     const orderId = text('orderId')
     const name = text('name')
@@ -59,6 +59,19 @@ export const SXH3 = (() => {
     if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) errors.name = '請輸入 1 至 60 個字的姓名。'
     if (!phone) errors.phone = '請輸入有效的電話號碼。'
     if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) errors.email = '請輸入有效的 Email。'
+
+    const method = text('paymentMethod')
+    const accountLast5 = text('accountLast5')
+    const paymentDate = isoDay(text('paymentDate'))
+    let payment = null
+    if (method) {
+      if (method !== 'transfer' && method !== 'linepay') errors.payment = '請選擇轉帳或 LINE Pay。'
+      else if (method === 'transfer' && !/^\d{5}$/.test(accountLast5)) errors.payment = '請輸入轉出帳號後 5 碼。'
+      else if (!paymentDate || paymentDate > today(now)) errors.payment = '請輸入付款日期，日期不可晚於今天。'
+      else payment = { method: method === 'transfer' ? '轉帳' : 'LINE Pay', accountLast5: method === 'transfer' ? accountLast5 : '', date: paymentDate }
+    } else if (accountLast5 || text('paymentDate')) {
+      errors.payment = '請先選擇付款方式。'
+    }
 
     const items = []
     const requested = payload?.items
@@ -101,7 +114,7 @@ export const SXH3 = (() => {
       }
     }
     const total = items.some((item) => item.price === null) ? null : items.reduce((sum, item) => sum + item.price * item.quantity, 0)
-    return { errors, value: { orderId, name, phone, email, items, total } }
+    return { errors, value: { orderId, name, phone, email, items, total, payment } }
   }
   return Object.freeze({ isoDay, today, addDays, runDate, sortRuns, normalizePhone, validateCheckIn, validatePreorder, isWineCup, engravingLimit, runId, idPattern })
 })()

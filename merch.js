@@ -13,6 +13,7 @@ const newOrderId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), 
 
 export function createMerch({ isDemo, request, escape, update }) {
   let catalog = []
+  let acceptsPayment = false
   let receipt
   let state = 'new'
   let orderId
@@ -33,15 +34,29 @@ export function createMerch({ isDemo, request, escape, update }) {
     gallery.querySelector('[data-photo-count]').textContent = '第 ' + (index + 1) + ' 張，共 ' +
       gallery.querySelectorAll('[data-photo-frame]').length + ' 張'
   })
+  document.addEventListener('change', (event) => {
+    if (event.target.id !== 'merch-payment-method') return
+    const form = event.target.form
+    const transfer = event.target.value === 'transfer'
+    const paid = !!event.target.value
+    for (const [field, visible] of [['accountLast5', transfer], ['paymentDate', paid]]) {
+      const input = form.elements.namedItem(field)
+      input.closest('.form-field').hidden = !visible
+      input.disabled = !visible
+      input.required = visible
+      if (!visible) input.value = ''
+    }
+  })
 
   async function load(force = false) {
     if (!force && state !== 'new') return
     state = 'loading'
     update()
     try {
-      const result = isDemo ? { ok: true, products: demoProducts } : await request('listMerch')
+      const result = isDemo ? { ok: true, products: demoProducts, acceptsPayment: true } : await request('listMerch')
       if (!result?.ok || !Array.isArray(result.products)) throw new Error('Catalog unavailable')
       catalog = result.products
+      acceptsPayment = result.acceptsPayment === true
       state = 'ready'
     } catch {
       state = 'error'
@@ -122,6 +137,18 @@ export function createMerch({ isDemo, request, escape, update }) {
     }).join('') + (product.engraving ? '<p class="privacy">每杯可刻一行，最多 ' + SXH3.engravingLimit + ' 字。</p>' : '')
   }
 
+  function paymentFields() {
+    return '<fieldset class="merch-payment"><legend>付款資料（選填）</legend><div class="merch-contact">' +
+      '<div class="form-field"><label for="merch-payment-method">付款方式</label>' +
+      '<select id="merch-payment-method" name="paymentMethod"><option value="">尚未付款</option>' +
+      '<option value="transfer">轉帳</option><option value="linepay">LINE Pay</option></select></div>' +
+      '<div class="form-field" hidden><label for="merch-account-last5">轉出帳號後五碼</label>' +
+      '<input id="merch-account-last5" name="accountLast5" type="text" inputmode="numeric" pattern="[0-9]{5}" autocomplete="off" maxlength="5" disabled></div>' +
+      '<div class="form-field" hidden><label for="merch-payment-date">付款日期</label>' +
+      '<input id="merch-payment-date" name="paymentDate" type="date" max="' + SXH3.today() + '" disabled></div>' +
+      '</div></fieldset>'
+  }
+
   function markup() {
     revision += 1
     const heading = '<section class="shell section merch-page"><div class="page-heading">' +
@@ -156,6 +183,7 @@ export function createMerch({ isDemo, request, escape, update }) {
       '<input id="merch-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="35"></div>' +
       '<div class="form-field merch-email"><label for="merch-email">Email（選填）</label>' +
       '<input id="merch-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="254"></div></div>' +
+      (acceptsPayment ? paymentFields() : '') +
       '<p class="privacy">送出後由主辦方聯絡確認。</p><p class="form-error" id="merch-error" role="alert"></p>' +
       '<button class="button primary submit" type="submit">送出預購</button></div></form></section>'
   }
@@ -188,7 +216,7 @@ export function createMerch({ isDemo, request, escape, update }) {
     const message = form.querySelector('#merch-error')
     const details = { orderId, ...Object.fromEntries(new FormData(form)), items: selected(form) }
     const { errors, value } = SXH3.validatePreorder(details, catalog)
-    const issue = errors.items || errors.name || errors.phone || errors.email
+    const issue = errors.items || errors.name || errors.phone || errors.email || errors.payment
     if (issue) { message.textContent = issue; return }
 
     message.textContent = ''
