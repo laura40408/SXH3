@@ -183,7 +183,7 @@ import { createMerch } from './merch.js'
     const place = field('地點', 'PLACE', placeLabel(run.place))
     const other = field('兔子', 'HARE', value(run.hare)) + field('副兔', 'COHARE', value(run.cohare)) +
       field('距離', 'DISTANCE', units(run.distance, 'km')) + field('爬升', 'ELEVATION', units(run.elevation, 'm'))
-    const checkInAction = showAction && isOpen(run) ? routeLink(checkInRoute(run.id), '我要報到', 'button primary') : ''
+    const checkInAction = showAction && isOpen(run) ? routeLink(checkInRoute(run.id), '我要參加', 'button primary') : ''
     const detailAction = showAction && showDetail ? routeLink(runRoute(run.id), '查看跑次') : ''
     const action = checkInAction || detailAction ? '<div class="run-actions">' + checkInAction + detailAction + '</div>' : ''
     const facts = featured
@@ -253,7 +253,7 @@ import { createMerch } from './merch.js'
       input('phone', '電話', 'Phone', 'type="tel" inputmode="tel" maxlength="35" placeholder="0912 345 678"') +
       input('birthday', '生日', 'Birthday', 'type="date" min="1900-01-01" max="' + SXH3.today() + '"') +
       '<p class="privacy">姓名、電話與生日由主辦方用於報到核對。</p><p class="form-error" id="form-message" role="alert"></p>' +
-      '<button class="button primary submit" type="submit">我要報到</button></form></div>' :
+      '<button class="button primary submit" type="submit">我要參加</button></form></div>' :
       '<div class="notice">這個跑次已結束，報到已關閉。</div>') + '</div></section>'
   }
 
@@ -425,7 +425,7 @@ import { createMerch } from './merch.js'
       if (version === renderVersion) note.textContent = error.message
     } finally {
       button.disabled = false
-      button.textContent = '我要報到'
+      button.textContent = '我要參加'
     }
   })
 
