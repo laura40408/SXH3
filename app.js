@@ -210,7 +210,7 @@ import { createMerch } from './merch.js'
       : '<h1 class="home-heading">下一次跑次</h1>' + statePanel('目前還沒有公布新的跑次。')
     return '<section class="shell home-next">' + content + demoBadge +
       '<nav class="home-links" aria-label="網站功能">' +
-      routeLink('runs', '跑次總覽', 'home-link') + routeLink('check-in', '跑步報到', 'home-link') +
+      routeLink('runs', '跑次總覽', 'home-link') + routeLink('check-in', '參加跑步', 'home-link') +
       routeLink('merch', '小物預購', 'home-link') + '</nav></section>'
   }
 
@@ -246,7 +246,7 @@ import { createMerch } from './merch.js'
 
   function checkIn(run, specific, upcoming) {
     const heading = '<section class="shell section page">' + routeLink('runs', '返回跑次總覽', 'text-link back') +
-      '<div class="page-heading"><h1>跑步報到</h1></div>' + demoBadge
+      '<div class="page-heading"><h1>參加跑步</h1></div>' + demoBadge
     if (!specific) return heading + availableCheckIns(upcoming) + '</section>'
     if (loading || listError || !run) return heading + statePanel('找不到可報到的跑次。') + '</section>'
     return heading + '<div class="check-layout"><div class="check-context">' + runDetails(run, { showAction: false }) + '</div>' +
