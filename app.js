@@ -29,6 +29,7 @@ import { createMerch } from './merch.js'
   let route = readHash()
   const merch = createMerch({ isDemo, request, escape, update: () => { if (route === 'merch') render() } })
   let runs = []
+  let bashWishEnabled = isDemo
   let loading = true
   let listError = ''
   let renderVersion = 0
@@ -125,6 +126,7 @@ import { createMerch } from './merch.js'
       const result = await request('listRuns')
       if (!result?.ok || !Array.isArray(result.runs)) throw new Error(result?.message || '目前無法讀取跑次。')
       runs = result.runs
+      bashWishEnabled = isDemo || result.acceptsBashWish === true
     } catch (error) {
       listError = error.message
     } finally {
@@ -252,6 +254,8 @@ import { createMerch } from './merch.js'
       input('name', '姓名', 'Name', 'type="text" maxlength="60" placeholder="請輸入姓名"') +
       input('phone', '電話', 'Phone', 'type="tel" inputmode="tel" maxlength="35" placeholder="0912 345 678"') +
       input('birthday', '生日', 'Birthday', 'type="date" min="1900-01-01" max="' + SXH3.today() + '"') +
+      (bashWishEnabled ? '<label class="bash-wish"><span>許願吃 Bash</span><input type="checkbox" role="switch" name="bashWish" value="yes">' +
+        '<span class="bash-track" aria-hidden="true"><span class="bash-can"></span></span></label>' : '') +
       '<p class="privacy">姓名、電話與生日由主辦方用於報到核對。</p><p class="form-error" id="form-message" role="alert"></p>' +
       '<button class="button primary submit" type="submit">我要參加</button></form></div>' :
       '<div class="notice">這個跑次已結束，報到已關閉。</div>') + '</div></section>'
@@ -409,7 +413,7 @@ import { createMerch } from './merch.js'
     button.disabled = true
     button.textContent = '報到中…'
     try {
-      const result = await request('submitCheckIn', validated)
+      const result = await request('submitCheckIn', { ...validated, ...(bashWishEnabled ? { bashWish: payload.bashWish === 'yes' } : {}) })
       if (version !== renderVersion) return
       if (result?.ok) {
         const container = form.parentElement

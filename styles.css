@@ -155,6 +155,13 @@ nav .nav-check { border-radius: .35rem; padding: .55rem .8rem; border: 1px solid
 .form-field input[aria-invalid='true'] { border-color: #a03227; }
 .field-error, .form-error { margin-top: .3rem; color: #942b22; font-size: .88rem; }
 .field-error:empty, .form-error:empty { display: none; }
+.bash-wish { display: flex; align-items: center; justify-content: space-between; gap: .75rem; position: relative; min-height: 3rem; margin: .25rem 0 .75rem; font-weight: 700; cursor: pointer; }
+.bash-wish input { position: absolute; inset-inline-end: 0; inline-size: 1px; block-size: 1px; opacity: 0; }
+.bash-track { display: flex; align-items: center; flex: 0 0 3.6rem; height: 2rem; padding-inline: .25rem; border: 1px solid #9ba797; border-radius: 2rem; background: #e7ebe5; }
+.bash-can { position: relative; width: 1.08rem; height: 1.42rem; border: 1px solid #74531b; border-block: 3px solid #687168; border-radius: .24rem; background: linear-gradient(105deg, #b47417, #ffc957 45%, #e6a22e); }
+.bash-can::after { content: ''; position: absolute; inset: .29rem .13rem; border-radius: 50%; background: #fff2c8; }
+.bash-wish input:checked + .bash-track { justify-content: flex-end; background: #dceba5; border-color: #62762d; }
+.bash-wish input:focus-visible + .bash-track { outline: 2px solid #4c6836; outline-offset: 3px; }
 .privacy { font-size: .88rem; color: var(--muted); }
 .submit { margin-top: 1rem; width: 100%; }
 .success h2 { margin: .65rem 0 .3rem; }
