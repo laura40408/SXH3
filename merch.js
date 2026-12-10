@@ -26,8 +26,23 @@ export function createMerch({ isDemo, request, escape, update }) {
   const framesOf = (gallery) => [...gallery.querySelectorAll('[data-photo-frame]')]
   const activePhoto = (frames) => frames.findIndex((frame) => !frame.hidden)
 
-  function selectPhoto(gallery, index) {
+  const photoTurns = new WeakMap()
+  function turnPhoto(layer, direction) {
+    photoTurns.get(layer)?.cancel()
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || typeof layer.animate !== 'function') return
+    const hinge = direction > 0 ? 'left center' : 'right center'
+    const angle = direction > 0 ? -62 : 62
+    const animation = layer.animate([
+      { transformOrigin: hinge, transform: 'perspective(850px) rotateY(' + angle + 'deg) scale(.97)', filter: 'brightness(.75)', opacity: .78 },
+      { transformOrigin: hinge, transform: 'perspective(850px) rotateY(0deg) scale(1)', filter: 'brightness(1)', opacity: 1 },
+    ], { duration: 430, easing: 'cubic-bezier(.19,.72,.24,1)' })
+    photoTurns.set(layer, animation)
+  }
+
+  function selectPhoto(gallery, index, direction) {
     const frames = framesOf(gallery)
+    const previous = activePhoto(frames)
+    const turn = index !== previous && (direction || Math.sign(index - previous))
     frames.forEach((frame, position) => { frame.hidden = position !== index })
     gallery.querySelectorAll('[data-photo-index]').forEach((thumb, position) => {
       thumb.setAttribute('aria-pressed', String(position === index))
@@ -43,15 +58,18 @@ export function createMerch({ isDemo, request, escape, update }) {
       if (source) {
         image.alt = source.alt
         image.src = source.currentSrc || source.src
+        if (turn) turnPhoto(image, turn)
       }
       viewer.dialog.querySelector('[data-photo-position]').textContent = count
+    } else if (turn) {
+      turnPhoto(frames[index], turn)
     }
   }
 
   function stepPhoto(gallery, direction) {
     const frames = framesOf(gallery)
     if (frames.length < 2) return false
-    selectPhoto(gallery, (activePhoto(frames) + direction + frames.length) % frames.length)
+    selectPhoto(gallery, (activePhoto(frames) + direction + frames.length) % frames.length, direction)
     return true
   }
 
@@ -172,7 +190,7 @@ export function createMerch({ isDemo, request, escape, update }) {
       photos.map(({ url, label }, index) => '<button class="merch-photo-thumb" type="button" data-photo-index="' + index +
         '" aria-label="' + escape('顯示' + label) + '" aria-pressed="' + (index === 0) + '">' +
         (url ? '<img data-product-photo src="' + escape(url) + '" alt="" hidden>' : '') +
-        '<span>' + (index + 1) + '</span></button>').join('') + '</div><p class="merch-photo-count" data-photo-count aria-live="polite">第 1 張，共 ' +
+        '<span class="merch-thumb-placeholder" aria-hidden="true">待上圖</span></button>').join('') + '</div><p class="merch-photo-count" data-photo-count aria-live="polite">第 1 張，共 ' +
       photos.length + ' 張</p>'
     return '<div class="merch-gallery" data-photo-gallery><div class="merch-photo" data-photo-surface>' + frames + '</div>' + controls + '</div>'
   }

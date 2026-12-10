@@ -191,28 +191,29 @@ nav .nav-check { border-radius: .35rem; padding: .55rem .8rem; border: 1px solid
 .merch-photo-placeholder { padding: .85rem; text-align: center; font-size: .93rem; }
 .merch-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #f5f7f4; }
 .merch-photo img[hidden], .merch-photo-thumb img[hidden] { display: none; }
-.merch-gallery { min-width: 0; align-self: start; }
+.merch-gallery { width: 100%; min-width: 0; align-self: start; }
 .merch-photo-frame { position: absolute; inset: 0; display: grid; place-items: center; }
 .merch-photo-frame[hidden] { display: none; }
 .merch-photo[data-photo-surface], .merch-viewer-photo { touch-action: pan-y pinch-zoom; }
 .merch-photo-zoom { position: absolute; inset: 0; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
 .merch-photo-zoom:focus-visible { outline: 3px solid #456747; outline-offset: -3px; }
 .merch-photo-zoom span { position: absolute; right: .5rem; bottom: .5rem; padding: .2rem .45rem; border-radius: .3rem; background: #192b20dc; color: #fff; font-size: .8rem; }
-.merch-photo-dialog { width: min(54rem, calc(100% - 1.5rem)); max-width: none; max-height: calc(100% - 1.5rem); overflow: auto; padding: .75rem; border: 0; border-radius: .7rem; background: #fff; color: #192b20; }
-.merch-photo-dialog::backdrop { background: #101a14cc; }
-.merch-viewer-photo { display: grid; place-items: center; min-height: 8rem; background: #f5f7f4; }
+.merch-photo-dialog { width: min(54rem, calc(100% - 1.5rem)); max-width: none; max-height: calc(100% - 1.5rem); overflow: auto; padding: .75rem; border: 0; border-radius: 1rem; background: #fff; color: #192b20; box-shadow: 0 20px 60px #08140f55; }
+.merch-photo-dialog::backdrop { background: #101a14dc; backdrop-filter: blur(3px); }
+.merch-viewer-photo { display: grid; place-items: center; min-height: 8rem; padding: .35rem; overflow: hidden; border-radius: .65rem; background: #f1f4ee; }
 .merch-viewer-photo img { display: block; max-width: 100%; max-height: min(68vh, 42rem); object-fit: contain; }
 .merch-viewer-photo img[hidden] { display: none; }
 .merch-viewer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding-top: .65rem; }
-.merch-viewer-bar span { margin-right: auto; }
+.merch-viewer-bar span { margin-right: auto; padding: .25rem .6rem; border-radius: 999px; color: #3d5944; background: #eef3ea; font-size: .85rem; font-variant-numeric: tabular-nums; }
 .merch-viewer-bar form { margin: 0; }
 .merch-viewer-bar button { min-height: 2.75rem; padding: .4rem .65rem; border: 1px solid var(--line); border-radius: .35rem; background: #fff; color: inherit; font: inherit; cursor: pointer; }
 .merch-photo-controls { display: flex; flex-wrap: wrap; gap: .4rem; padding: .55rem .55rem .2rem; }
-.merch-photo-thumb { position: relative; width: 2.9rem; height: 2.9rem; overflow: hidden; border: 1px solid var(--line);
+.merch-photo-thumb { position: relative; display: grid; place-items: center; width: 3.15rem; height: 3.15rem; overflow: hidden; border: 1px solid var(--line);
   border-radius: .4rem; background: #eef3ea; color: var(--ink); font-weight: 700; }
 .merch-photo-thumb[aria-pressed='true'] { outline: 2px solid #627d43; outline-offset: 1px; }
 .merch-photo-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.merch-photo-thumb span { position: relative; padding: .05rem .25rem; background: #fff; border-radius: .25rem; }
+.merch-thumb-placeholder { font-size: .69rem; color: var(--muted); }
+.merch-photo-thumb img:not([hidden]) + .merch-thumb-placeholder { display: none; }
 .merch-photo-count { padding: 0 .55rem .5rem; font-size: .82rem; color: var(--muted); }
 .merch-option { min-inline-size: 0; border: 1px solid var(--line); border-radius: .45rem; padding: .5rem .65rem .65rem; margin: .65rem 0 0; }
 .merch-option legend { font-weight: 800; color: #405322; padding-inline: .25rem; }
