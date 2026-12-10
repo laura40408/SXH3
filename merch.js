@@ -19,20 +19,110 @@ export function createMerch({ isDemo, request, escape, update }) {
   let orderId
   let revision = 0
   const drafts = new Map()
-  document.addEventListener('load', (event) => {
-    if (event.target.matches?.('[data-product-photo]')) event.target.hidden = false
-  }, true)
-  document.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-photo-index]')
-    const gallery = button?.closest('[data-photo-gallery]')
-    if (!gallery) return
-    const index = Number(button.dataset.photoIndex)
-    gallery.querySelectorAll('[data-photo-frame]').forEach((frame, position) => { frame.hidden = position !== index })
+  let viewer
+  let swipe
+  let suppressZoom
+
+  const framesOf = (gallery) => [...gallery.querySelectorAll('[data-photo-frame]')]
+  const activePhoto = (frames) => frames.findIndex((frame) => !frame.hidden)
+
+  function selectPhoto(gallery, index) {
+    const frames = framesOf(gallery)
+    frames.forEach((frame, position) => { frame.hidden = position !== index })
     gallery.querySelectorAll('[data-photo-index]').forEach((thumb, position) => {
       thumb.setAttribute('aria-pressed', String(position === index))
     })
-    gallery.querySelector('[data-photo-count]').textContent = '第 ' + (index + 1) + ' 張，共 ' +
-      gallery.querySelectorAll('[data-photo-frame]').length + ' 張'
+    const count = '第 ' + (index + 1) + ' 張，共 ' + frames.length + ' 張'
+    const label = gallery.querySelector('[data-photo-count]')
+    if (label) label.textContent = count
+    if (viewer?.gallery === gallery) {
+      const source = frames[index].querySelector('img')
+      const image = viewer.dialog.querySelector('img')
+      image.hidden = !source
+      viewer.dialog.querySelector('[data-photo-error]').hidden = !!source
+      if (source) {
+        image.alt = source.alt
+        image.src = source.currentSrc || source.src
+      }
+      viewer.dialog.querySelector('[data-photo-position]').textContent = count
+    }
+  }
+
+  function stepPhoto(gallery, direction) {
+    const frames = framesOf(gallery)
+    if (frames.length < 2) return false
+    selectPhoto(gallery, (activePhoto(frames) + direction + frames.length) % frames.length)
+    return true
+  }
+
+  function openPhoto(gallery) {
+    if (viewer) return
+    const frames = framesOf(gallery)
+    const dialog = document.createElement('dialog')
+    dialog.className = 'merch-photo-dialog'
+    dialog.setAttribute('aria-label', '商品照片放大預覽')
+    const controls = frames.length < 2 ? '' :
+      '<button type="button" data-photo-step="-1">上一張</button><button type="button" data-photo-step="1">下一張</button>'
+    dialog.innerHTML = '<div class="merch-viewer-photo" data-photo-surface><img draggable="false" alt="">' +
+      '<p data-photo-error hidden>這張照片暫時無法顯示。</p></div>' +
+      '<div class="merch-viewer-bar"><span data-photo-position aria-live="polite"></span>' + controls +
+      '<form method="dialog"><button type="submit" autofocus>關閉</button></form></div>'
+    dialog.querySelector('img').addEventListener('error', (event) => {
+      event.target.hidden = true
+      dialog.querySelector('[data-photo-error]').hidden = false
+    })
+    dialog.addEventListener('close', () => {
+      viewer = undefined
+      dialog.remove()
+      gallery.querySelector('[data-photo-frame]:not([hidden]) [data-photo-zoom]:not([hidden])')?.focus()
+    }, { once: true })
+    viewer = { gallery, dialog }
+    document.body.append(dialog)
+    selectPhoto(gallery, activePhoto(frames))
+    dialog.showModal()
+  }
+
+  document.addEventListener('load', (event) => {
+    if (!event.target.matches?.('[data-product-photo]')) return
+    event.target.hidden = false
+    const zoom = event.target.closest('[data-photo-zoom]')
+    if (zoom) zoom.hidden = false
+  }, true)
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-photo-index], [data-photo-zoom]')
+    const gallery = button?.closest('[data-photo-gallery]')
+    if (gallery) {
+      if (button.hasAttribute('data-photo-index')) selectPhoto(gallery, Number(button.dataset.photoIndex))
+      else if (event.detail === 0 || suppressZoom !== gallery) openPhoto(gallery)
+      suppressZoom = undefined
+      return
+    }
+    const step = event.target.closest('[data-photo-step]')
+    if (step && viewer?.dialog.contains(step)) stepPhoto(viewer.gallery, Number(step.dataset.photoStep))
+  })
+  document.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button !== 0) return
+    suppressZoom = undefined
+    const surface = event.target.closest('[data-photo-surface]')
+    swipe = surface ? { surface, id: event.pointerId, x: event.clientX, y: event.clientY } : undefined
+  })
+  document.addEventListener('pointerup', (event) => {
+    if (swipe?.id !== event.pointerId) return
+    const { surface, x, y } = swipe
+    swipe = undefined
+    const delta = event.clientX - x
+    if (Math.abs(delta) < 45 || Math.abs(delta) <= Math.abs(event.clientY - y) * 1.3) return
+    const gallery = surface.closest('[data-photo-gallery]') || (viewer?.dialog.contains(surface) ? viewer.gallery : null)
+    if (!gallery) return
+    suppressZoom = gallery
+    stepPhoto(gallery, delta < 0 ? 1 : -1)
+  })
+  document.addEventListener('pointercancel', (event) => {
+    if (swipe?.id === event.pointerId) swipe = undefined
+  })
+  document.addEventListener('keydown', (event) => {
+    if (!viewer?.dialog.open || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+    if (stepPhoto(viewer.gallery, event.key === 'ArrowRight' ? 1 : -1)) event.preventDefault()
   })
   document.addEventListener('change', (event) => {
     if (event.target.id !== 'merch-payment-method') return
@@ -72,8 +162,9 @@ export function createMerch({ isDemo, request, escape, update }) {
       isDemo ? ['正面', '側面', '細節'].map((label) => ({ label: '範例照片位置 · ' + label })) :
         [{ label: '商品照片待上傳' }]
     const frames = photos.map(({ url, label }, index) => {
-      const image = url ? '<img data-product-photo src="' + escape(url) + '" alt="' + escape(product.name + '・' + label) +
-        '" hidden>' : ''
+      const image = url ? '<button type="button" class="merch-photo-zoom" data-photo-zoom aria-haspopup="dialog" aria-label="' +
+        escape('放大' + product.name + '・' + label) + '" hidden><img data-product-photo draggable="false" src="' + escape(url) +
+        '" alt="' + escape(product.name + '・' + label) + '" hidden><span aria-hidden="true">放大</span></button>' : ''
       return '<div class="merch-photo-frame" data-photo-frame' + (index ? ' hidden' : '') + '>' +
         '<p class="merch-photo-placeholder">' + escape(url ? '商品照片載入中或無法顯示' : label) + '</p>' + image + '</div>'
     }).join('')
@@ -83,7 +174,7 @@ export function createMerch({ isDemo, request, escape, update }) {
         (url ? '<img data-product-photo src="' + escape(url) + '" alt="" hidden>' : '') +
         '<span>' + (index + 1) + '</span></button>').join('') + '</div><p class="merch-photo-count" data-photo-count aria-live="polite">第 1 張，共 ' +
       photos.length + ' 張</p>'
-    return '<div class="merch-gallery" data-photo-gallery><div class="merch-photo">' + frames + '</div>' + controls + '</div>'
+    return '<div class="merch-gallery" data-photo-gallery><div class="merch-photo" data-photo-surface>' + frames + '</div>' + controls + '</div>'
   }
 
   function card(product, index, startingSku) {
@@ -247,5 +338,5 @@ export function createMerch({ isDemo, request, escape, update }) {
     drafts.clear()
     update()
   }
-  return { load, markup, updateTotal, submit, reset, leave: () => { revision += 1 } }
+  return { load, markup, updateTotal, submit, reset, leave: () => { revision += 1; viewer?.dialog.close() } }
 }
