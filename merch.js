@@ -14,6 +14,7 @@ const newOrderId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), 
 export function createMerch({ isDemo, request, escape, update }) {
   let catalog = []
   let acceptsPayment = false
+  let engravingFee = 0
   let receipt
   let state = 'new'
   let orderId
@@ -142,6 +143,9 @@ export function createMerch({ isDemo, request, escape, update }) {
     if (!viewer?.dialog.open || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
     if (stepPhoto(viewer.gallery, event.key === 'ArrowRight' ? 1 : -1)) event.preventDefault()
   })
+  document.addEventListener('input', (event) => {
+    if (event.target.matches('#merch-form [data-cup-text]')) updateTotal(event.target.form)
+  })
   document.addEventListener('change', (event) => {
     if (event.target.id !== 'merch-payment-method') return
     const form = event.target.form
@@ -161,10 +165,11 @@ export function createMerch({ isDemo, request, escape, update }) {
     state = 'loading'
     update()
     try {
-      const result = isDemo ? { ok: true, products: demoProducts, acceptsPayment: true } : await request('listMerch')
+      const result = isDemo ? { ok: true, products: demoProducts, acceptsPayment: true, engravingFee: SXH3.engravingFee } : await request('listMerch')
       if (!result?.ok || !Array.isArray(result.products)) throw new Error('Catalog unavailable')
       catalog = result.products
       acceptsPayment = result.acceptsPayment === true
+      engravingFee = result.engravingFee === SXH3.engravingFee ? SXH3.engravingFee : 0
       state = 'ready'
     } catch {
       state = 'error'
@@ -243,7 +248,8 @@ export function createMerch({ isDemo, request, escape, update }) {
       return '<fieldset class="merch-option" data-cup><legend>第 ' + (index + 1) + ' ' + label + '</legend>' +
         '<label>選擇顏色 <select data-cup-color required><option value="">請選擇顏色</option>' + options +
         '</select></label>' + engraving + '</fieldset>'
-    }).join('') + (product.engraving ? '<p class="privacy">每杯可刻一行，最多 ' + SXH3.engravingLimit + ' 字。</p>' : '')
+    }).join('') + (product.engraving ? '<p class="privacy">每杯可刻一行，最多 ' + SXH3.engravingLimit + ' 字。' +
+      (engravingFee ? '填寫雷雕文字每杯加 ' + priceLabel(engravingFee) + '。' : '') + '</p>' : '')
   }
 
   function paymentFields() {
@@ -268,7 +274,8 @@ export function createMerch({ isDemo, request, escape, update }) {
     if (receipt) {
       return heading + demoNote + '<div class="form-card success" id="merch-receipt" tabindex="-1" role="status">' +
         '<h2>' + (isDemo ? '試玩預購完成' : '預購已登記') + '</h2><p>商品合計 ' + priceLabel(receipt.total) +
-        '</p><p>預購編號 ' + escape(receipt.orderId) + '</p>' +
+        '</p>' + (receipt.engravingTotal > 0 ? '<p>雷雕加價 ' + priceLabel(receipt.engravingTotal) + '</p>' : '') +
+        '<p>預購編號 ' + escape(receipt.orderId) + '</p>' +
         (isDemo && receipt.items ? '<ul class="merch-receipt-options">' + receipt.items.map((item) =>
           '<li>' + escape(item.name) + ' × ' + item.quantity + (item.customizations.length ? '<ul>' +
             item.customizations.map((choice, index) => '<li>第 ' + (index + 1) + (item.engraving ? ' 杯' : ' 件') +
@@ -280,12 +287,16 @@ export function createMerch({ isDemo, request, escape, update }) {
     if (catalog.length === 0) return heading + '<div class="notice">目前沒有開放預購的小物。</div></section>'
     orderId ??= newOrderId()
     const startingProduct = catalog.length === 1 ? catalog.find((product) => product.engraving && product.colors?.length) : undefined
+    const startingItems = startingProduct ? [{ ...startingProduct, quantity: 1, customizations: drafts.get(startingProduct.sku) || [] }] : []
+    const initialPricing = SXH3.preorderPricing(startingItems, engravingFee)
     return heading + demoNote + '<form id="merch-form" novalidate>' +
       '<div class="merch-grid' + (catalog.length > 1 ? ' merch-multiple' : '') + '">' + catalog.map((product, index) => card(product, index, startingProduct?.sku)).join('') + '</div>' +
       '<div class="form-card merch-checkout"><h2>確認預購</h2>' +
       '<ul class="merch-basket" id="merch-basket" aria-label="已選品項"' +
       (startingProduct ? '><li>' + escape(startingProduct.name) + ' × 1</li>' : ' hidden>') + '</ul>' +
-      '<p class="merch-total">合計 <strong id="merch-total" aria-live="polite">' + priceLabel(startingProduct ? startingProduct.price : 0) + '</strong></p>' +
+      '<p class="privacy" id="merch-engraving-total"' + (initialPricing.engravingTotal ? '' : ' hidden') + '>雷雕加價 <strong>' +
+      priceLabel(initialPricing.engravingTotal) + '</strong></p>' +
+      '<p class="merch-total">合計 <strong id="merch-total" aria-live="polite">' + priceLabel(initialPricing.total) + '</strong></p>' +
       '<div class="merch-contact"><div class="form-field"><label for="merch-name">姓名</label>' +
       '<input id="merch-name" name="name" autocomplete="name" required maxlength="60"></div>' +
       '<div class="form-field"><label for="merch-phone">電話</label>' +
@@ -308,14 +319,16 @@ export function createMerch({ isDemo, request, escape, update }) {
 
   function updateTotal(form, field) {
     const bySku = new Map(catalog.map((product) => [product.sku, product]))
-    refreshOptions(field, bySku.get(field.dataset.sku))
+    if (field) refreshOptions(field, bySku.get(field.dataset.sku))
     const basket = selected(form).filter(({ quantity }) => Number.isInteger(quantity) && quantity > 0 && quantity <= 10)
-    const total = basket.some(({ sku }) => bySku.get(sku).price === null) ? null :
-      basket.reduce((sum, { sku, quantity }) => sum + bySku.get(sku).price * quantity, 0)
+    const pricing = SXH3.preorderPricing(basket.map((item) => ({ ...bySku.get(item.sku), ...item })), engravingFee)
+    const surcharge = form.querySelector('#merch-engraving-total')
+    surcharge.hidden = !pricing.engravingTotal
+    surcharge.querySelector('strong').textContent = priceLabel(pricing.engravingTotal)
     const list = form.querySelector('#merch-basket')
     list.innerHTML = basket.map(({ sku, quantity }) => '<li>' + escape(bySku.get(sku).name) + ' × ' + quantity + '</li>').join('')
     list.hidden = !basket.length
-    form.querySelector('#merch-total').textContent = priceLabel(total)
+    form.querySelector('#merch-total').textContent = priceLabel(pricing.total)
   }
 
   async function submit(form) {
@@ -324,7 +337,7 @@ export function createMerch({ isDemo, request, escape, update }) {
     const version = revision
     const message = form.querySelector('#merch-error')
     const details = { orderId, ...Object.fromEntries(new FormData(form)), items: selected(form) }
-    const { errors, value } = SXH3.validatePreorder(details, catalog)
+    const { errors, value } = SXH3.validatePreorder(details, catalog, Date.now(), engravingFee)
     const issue = errors.items || errors.name || errors.phone || errors.email || errors.payment
     if (issue) { message.textContent = issue; return }
 
@@ -332,8 +345,8 @@ export function createMerch({ isDemo, request, escape, update }) {
     button.disabled = true
     button.textContent = '送出中…'
     try {
-      const result = isDemo ? { ok: true, orderId: value.orderId, total: value.total, items: value.items } :
-        await request('submitPreorder', { ...details, quotedTotal: value.total })
+      const result = isDemo ? { ok: true, orderId: value.orderId, total: value.total, engravingTotal: value.engravingTotal, items: value.items } :
+        await request('submitPreorder', { ...details, quotedTotal: value.total, quotedEngraving: value.engravingTotal })
       if (revision !== version) return
       if (!result?.ok) {
         message.textContent = result?.message || '暫時無法完成預購，請稍後再試。'

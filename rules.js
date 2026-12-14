@@ -47,8 +47,17 @@ export const SXH3 = (() => {
     return { errors, value: { runId: id, name, phone, birthday } }
   }
   const engravingLimit = 24
+  const engravingFee = 100
   const isWineCup = (sku, name) => String(sku).toUpperCase() === 'WINECUP' || String(name).includes('不鏽鋼紅酒杯')
-  function validatePreorder(payload, products, now = Date.now()) {
+  function preorderPricing(items, fee = engravingFee) {
+    const engravingTotal = items.reduce((sum, item) => sum + (item.engraving ?
+      item.customizations.slice(0, item.quantity).filter((choice) => choice.engraving.trim()).length * fee : 0), 0)
+    const total = items.some((item) => item.price === null) ? null :
+      items.reduce((sum, item) => sum + item.price * item.quantity, engravingTotal)
+    return { total, engravingTotal }
+  }
+
+  function validatePreorder(payload, products, now = Date.now(), fee = engravingFee) {
     const text = (key) => typeof payload?.[key] === 'string' ? payload[key].trim() : ''
     const orderId = text('orderId')
     const name = text('name')
@@ -113,8 +122,8 @@ export const SXH3 = (() => {
         items.push({ sku: product.sku, name: product.name, price: product.price, quantity, engraving: !!product.engraving, customizations })
       }
     }
-    const total = items.some((item) => item.price === null) ? null : items.reduce((sum, item) => sum + item.price * item.quantity, 0)
-    return { errors, value: { orderId, name, phone, email, items, total, payment } }
+    const pricing = preorderPricing(items, fee)
+    return { errors, value: { orderId, name, phone, email, items, payment, ...pricing } }
   }
-  return Object.freeze({ isoDay, today, addDays, runDate, sortRuns, normalizePhone, validateCheckIn, validatePreorder, isWineCup, engravingLimit, runId, idPattern })
+  return Object.freeze({ isoDay, today, addDays, runDate, sortRuns, normalizePhone, validateCheckIn, validatePreorder, preorderPricing, isWineCup, engravingLimit, engravingFee, runId, idPattern })
 })()
