@@ -147,7 +147,20 @@ export function createMerch({ isDemo, request, escape, update }) {
     if (event.target.matches('#merch-form [data-cup-text]')) updateTotal(event.target.form)
   })
   document.addEventListener('change', (event) => {
-    if (event.target.id !== 'merch-payment-method') return
+    const field = event.target
+    if (field.matches('#merch-form [data-cup-color]')) {
+      const card = field.closest('.merch-product')
+      const sku = card.querySelector('[data-sku]').dataset.sku
+      const product = catalog.find((entry) => entry.sku === sku)
+      const image = product?.colorImages?.find(({ color }) => color === field.value)
+      const gallery = card.querySelector('[data-photo-gallery]')
+      if (image && gallery) {
+        const index = framesOf(gallery).findIndex((frame) => frame.querySelector('img')?.getAttribute('src') === image.url)
+        if (index >= 0) selectPhoto(gallery, index)
+      }
+      return
+    }
+    if (field.id !== 'merch-payment-method') return
     const form = event.target.form
     const transfer = event.target.value === 'transfer'
     const paid = !!event.target.value
@@ -178,10 +191,15 @@ export function createMerch({ isDemo, request, escape, update }) {
   }
 
   function photo(product) {
-    const urls = [...new Set([...(product.imageUrls || []), product.imageUrl].filter(
+    const colorImages = product.colorImages || []
+    const urls = [...new Set([...(product.imageUrls || []), product.imageUrl, ...colorImages.map(({ url }) => url)].filter(
       (url) => typeof url === 'string' && /^https:\/\/[^\s<>"']+$/i.test(url)
     ))]
-    const photos = urls.length ? urls.map((url, index) => ({ url, label: '商品照片 ' + (index + 1) })) :
+    const photos = urls.length ? urls.map((url, index) => {
+      const colors = [...new Set(colorImages.filter((entry) => entry.url === url).map(({ color }) => color))]
+      const label = colors.length ? '商品照片 ' + (index + 1) + '（' + colors.join('、') + '）' : '商品照片 ' + (index + 1)
+      return { url, label }
+    }) :
       isDemo ? ['正面', '側面', '細節'].map((label) => ({ label: '範例照片位置 · ' + label })) :
         [{ label: '商品照片待上傳' }]
     const frames = photos.map(({ url, label }, index) => {
@@ -204,7 +222,7 @@ export function createMerch({ isDemo, request, escape, update }) {
     const personalized = product.engraving || product.colors?.length
     const canOrder = !personalized || product.colors?.length > 0
     const initialQuantity = canOrder && product.sku === startingSku ? 1 : 0
-    const hasGallery = isDemo || personalized || product.imageUrls?.length || product.imageUrl
+    const hasGallery = isDemo || personalized || product.imageUrls?.length || product.imageUrl || product.colorImages?.length
     const art = hasGallery ? photo(product) :
       '<div class="merch-art merch-art-' + index % 3 + '" aria-hidden="true"><span>SXH3</span><small>' + escape(product.sku) + '</small></div>'
     return '<article class="merch-product' + (hasGallery ? ' has-customizations' : '') + '">' + art +
