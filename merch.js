@@ -20,6 +20,7 @@ export function createMerch({ isDemo, request, escape, update }) {
   let orderId
   let revision = 0
   const drafts = new Map()
+  let dockObserver
   let viewer
   let swipe
   let suppressZoom
@@ -144,25 +145,31 @@ export function createMerch({ isDemo, request, escape, update }) {
     if (stepPhoto(viewer.gallery, event.key === 'ArrowRight' ? 1 : -1)) event.preventDefault()
   })
   document.addEventListener('input', (event) => {
-    if (event.target.matches('#merch-form [data-cup-text]')) updateTotal(event.target.form, null, true)
+    if (event.target.matches('#merch-form [data-cup-text]')) {
+      const input = event.target
+      const row = input.closest('[data-cup]')
+      row.querySelector('.cup-warning')?.remove()
+      row.querySelector('output').textContent = input.value.length + ' / ' + SXH3.engravingLimit
+      row.querySelector('[data-proof]').textContent = input.value.trim() || 'Hash Name'
+      fitProof(row)
+      updateTotal(input.form, null, true)
+    }
   })
-  document.addEventListener('change', (event) => {
+  document.addEventListener('change', event => {
     const field = event.target
-    if (field.matches('#merch-form [data-cup-color]')) {
-      updateTotal(field.form)
-      const card = field.closest('.merch-product')
-      const sku = card.querySelector('[data-sku]').dataset.sku
-      const product = catalog.find((entry) => entry.sku === sku)
-      const image = product?.colorImages?.find(({ color }) => color === field.value)
-      const gallery = card.querySelector('[data-photo-gallery]')
-      if (image && gallery) {
-        const index = framesOf(gallery).findIndex((frame) => frame.querySelector('img')?.getAttribute('src') === image.url)
-        if (index >= 0) selectPhoto(gallery, index)
-      }
+    const form = field.form
+    if (field.matches('#merch-form [data-custom]')) {
+      const row = field.closest('[data-cup]')
+      row.querySelector('.cup-warning')?.remove()
+      row.querySelector('[data-standard]').hidden = field.checked
+      row.querySelector('[data-personal]').hidden = !field.checked
+      const input = row.querySelector('[data-cup-text]')
+      input.disabled = !field.checked
+      if (field.checked) { fitProof(row); input.focus({preventScroll:true}) }
+      updateTotal(form)
       return
     }
-    if (field.id !== 'merch-payment-method') return
-    const form = event.target.form
+    if (!field.matches('#merch-form [name=paymentMethod]')) return
     const transfer = event.target.value === 'transfer'
     const paid = !!event.target.value
     for (const [field, visible] of [['accountLast5', transfer], ['paymentDate', paid]]) {
@@ -246,15 +253,16 @@ export function createMerch({ isDemo, request, escape, update }) {
     const canOrder = !personalized || product.colors?.length > 0
     const initialQuantity = canOrder && product.sku === startingSku ? 1 : 0
     const hasGallery = isDemo || personalized || product.imageUrls?.length || product.imageUrl || product.colorImages?.length
-    const art = hasGallery ? photo(product) :
+    const art = hasGallery ? '<div class="gallery-rail">' + photo(product) + '</div>' :
       '<div class="merch-art merch-art-' + index % 3 + '" aria-hidden="true"><span>SXH3</span><small>' + escape(product.sku) + '</small></div>'
     return '<article class="merch-product' + (hasGallery ? ' has-customizations' : '') + '">' + art +
       '<div class="merch-product-body"><h2>' + escape(product.name) + '</h2><p class="merch-price">' +
-      priceLabel(product.price) + '</p>' +
-      '<label class="merch-quantity">數量 <input type="number" inputmode="numeric" min="0" max="10" step="1" value="' + initialQuantity + '" ' +
+      priceLabel(product.price) + '</p>' + facts(product) +
+      '<div class="merch-quantity">數量 · Qty<div class="cup-stepper"><button type="button" data-delta="-1" aria-label="減少數量"' +
+      (initialQuantity ? '' : ' disabled') + '>−</button><input type="number" inputmode="numeric" min="0" max="10" step="1" value="' + initialQuantity + '" ' +
       'data-sku="' + escape(product.sku) + '" aria-label="' + escape(product.name) + '預購數量"' +
-      (canOrder ? '' : ' disabled') + '></label>' +
-      (canOrder ? '<div data-cup-options' + (initialQuantity || product.engraving ?
+      (canOrder ? '' : ' disabled') + '><button type="button" data-delta="1" aria-label="增加數量"' + (canOrder ? '' : ' disabled') + '>＋</button></div></div>' +
+      (canOrder ? '<div data-cup-options' + (initialQuantity ?
         '>' + optionFields(product, Math.max(1, initialQuantity), drafts.get(product.sku) || []) : ' hidden>') + '</div>' :
         '<p class="privacy">顏色待公布。</p>') +
       (canOrder && product.engraving && !startingSku ? '<p class="privacy merch-zero-note">數量為 0 時不會加入預購。</p>' : '') + '</div>' +
@@ -262,7 +270,8 @@ export function createMerch({ isDemo, request, escape, update }) {
   }
 
   const readOptions = (container) => Array.from(container?.querySelectorAll('[data-cup]') || []).map((row) => ({
-    color: row.querySelector('[data-cup-color]')?.value || '',
+    color: row.querySelector('[data-color][aria-pressed="true"]')?.dataset.color || '',
+    custom: !!row.querySelector('[data-custom]')?.checked,
     engraving: row.querySelector('[data-cup-text]')?.value || '',
   }))
 
@@ -274,25 +283,194 @@ export function createMerch({ isDemo, request, escape, update }) {
     readOptions(container).forEach((entry, index) => { saved[index] = entry })
     drafts.set(product.sku, saved)
     const quantity = Number(field.value)
-    container.hidden = !Number.isInteger(quantity) || quantity < (product.engraving ? 0 : 1) || quantity > 10
+    container.hidden = !Number.isInteger(quantity) || quantity < 1 || quantity > 10
     if (container.hidden) { container.innerHTML = ''; return }
     container.innerHTML = optionFields(product, Math.max(1, quantity), saved)
   }
 
-  function optionFields(product, quantity, saved) {
-    const label = product.engraving ? '杯' : '件'
-    return Array.from({ length: quantity }, (_, index) => {
-      const state = saved[index] || { color: '', engraving: '' }
-      const options = product.colors.map((color) => '<option value="' + escape(color) + '"' +
-        (state.color === color ? ' selected' : '') + '>' + escape(color) + '</option>').join('')
-      const engraving = !product.engraving ? '' : '<label>客製化文字（兔名 Hash Name） <input type="text" data-cup-text maxlength="' + SXH3.engravingLimit + '" ' +
-        'placeholder="例如 ON ON，可留白" value="' + escape(state.engraving) + '"></label>'
-      return '<fieldset class="merch-option" data-cup><legend>第 ' + (index + 1) + ' ' + label + '</legend>' +
-        '<label>選擇顏色 <select data-cup-color required><option value="">請選擇顏色</option>' + options +
-        '</select></label>' + engraving + '</fieldset>'
-    }).join('') + (product.engraving ? '<p class="privacy">每杯可刻一行，最多 ' + SXH3.engravingLimit + ' 字。' +
-      (engravingFee ? '填寫雷雕文字每杯加 ' + priceLabel(engravingFee) + '。' : '') + '</p>' : '')
+  function defaults(product) {
+    const lines = (product.description || '').split(/\r?\n/)
+    return {
+      text: product.description?.match(/預設(?:刻)?字(?:是|為|[：:])\s*([^）)\n]+)/)?.[1]?.trim() || '',
+      notes: lines.filter(line => /預計.*(?:拿到|交貨|出貨)|FB.*通知/.test(line))
+    }
   }
+
+  function facts(product) {
+    const notes = defaults(product).notes
+    if (product.engraving && engravingFee) notes.unshift('客製雷雕每杯 + ' + priceLabel(engravingFee))
+    return notes.length ? '<ul class="cup-facts">' + notes.map(note => '<li>' + escape(note) + '</li>').join('') + '</ul>' : ''
+  }
+
+  function tint(color) {
+    const tones = [['紫','#804588'],['藍','#177d9f'],['橘','#cd613d'],['黑','#292932'],['白','#deded9'],['紅','#902a48'],['綠','#62856a']]
+    return tones.find(([key]) => color?.includes(key))?.[1] || '#939ca4'
+  }
+
+  function preview(color, text) {
+    return '<div class="cup-preview" style="--tone:' + tint(color) + '">' +
+      '<div class="cup-model" aria-hidden="true"><span>⚓</span><bdi data-proof>' + escape(text) + '</bdi></div>' +
+      '<small>雷雕位置示意 · Preview<br>顏色、字型及尺寸以實品為準</small></div>'
+  }
+
+  function choiceImage(product, color) {
+    const url = product.colorImages?.find(entry => entry.color === color)?.url
+    return url && photoUrls(product).includes(url) ? '<img data-product-photo hidden alt="" src="' + escape(url) + '">' : ''
+  }
+
+  function optionFields(product, quantity, saved, active = quantity - 1) {
+    const unit = product.engraving ? '杯' : '件'
+    const standard = defaults(product).text
+    return Array.from({ length: quantity }, (_, index) => {
+      const state = saved[index] || {}
+      const custom = state.custom ?? !!state.engraving
+      const text = state.engraving || ''
+      const name = '第 ' + (index + 1) + ' ' + unit
+      const expanded = active === index
+      const colors = product.colors.map(color => '<button type="button" class="cup-color" data-color="' + escape(color) +
+        '" aria-pressed="' + (color === state.color) + '" title="' + escape(color) + '">' +
+        choiceImage(product, color) + '<span>' + escape(color.replace(/([\u3400-\u9fff])([a-z])/i, '$1 $2')) + '</span></button>').join('')
+      const engraving = !product.engraving ? '' :
+        '<label class="cup-switch"><input type="checkbox" role="switch" data-custom' + (custom ? ' checked' : '') +
+        '><i></i>專屬兔名 <small>Hash Name</small>' + (engravingFee ? '<strong>+' + priceLabel(engravingFee) + '</strong>' : '') + '</label>' +
+        '<p class="privacy" data-standard' + (custom ? ' hidden' : '') + '>' + (standard ? '預設刻字 Default · ' + escape(standard) : '不加刻兔名') + '</p>' +
+        '<div data-personal' + (custom ? '' : ' hidden') + '><label class="cup-input">雷雕文字 · Hash Name <output>' + text.length + ' / ' + SXH3.engravingLimit +
+        '</output><input type="text" data-cup-text maxlength="' + SXH3.engravingLimit + '" placeholder="輸入兔名，例如 ON ON" value="' +
+        escape(text) + '"' + (custom ? '' : ' disabled') + '></label>' + preview(state.color, text.trim() || 'Hash Name') + '</div>'
+      return '<section class="cup-card" data-cup data-index="' + index + '">' +
+        '<div class="cup-tools"><strong>' + name + '</strong>' +
+        '<button type="button" data-edit aria-expanded="' + expanded + '">' + (expanded ? '完成' : '編輯') + '</button>' +
+        '<button type="button" data-copy' + (quantity >= 10 ? ' disabled' : '') + '>複製</button>' +
+        '<button type="button" data-remove>移除</button></div>' +
+        '<div class="cup-summary"' + (expanded ? ' hidden' : '') + '>' + choiceImage(product, state.color) + '<div>' +
+        escape(state.color || '尚未選色') + (product.engraving ? '<br>' + escape(custom ? text.trim() || '待填兔名' : '預設刻字') : '') + '</div></div>' +
+        '<div data-editor' + (expanded ? '' : ' hidden') + '><div class="cup-picker" role="group" aria-label="' + name + '選擇顏色">' +
+        '<span>選擇顏色 <small>Color</small></span><b data-choice>' + escape(state.color || '') + '</b></div>' +
+        '<div class="cup-colors">' + colors + '</div>' + engraving + '</div></section>'
+    }).join('') + (quantity < 10 ? '<button class="cup-add" type="button" data-delta="1">＋ 再加一' + unit + '</button>' : '')
+  }
+
+  function showColor(card, product, color) {
+    const url = product.colorImages?.find(entry => entry.color === color)?.url
+    const gallery = card.querySelector('[data-photo-gallery]')
+    if (!url || !gallery) return
+    const index = framesOf(gallery).findIndex(frame => frame.querySelector('img')?.getAttribute('src') === url)
+    if (index >= 0) selectPhoto(gallery, index)
+  }
+
+  function jump(node) {
+    node?.focus({ preventScroll: true })
+    node?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  }
+
+  function checkChoices(form) {
+    for (const card of form.querySelectorAll('.merch-product')) {
+      const field = card.querySelector('[data-sku]')
+      if (!field.disabled && (!field.value || !field.validity.valid)) { jump(field); return false }
+      for (const row of card.querySelectorAll('[data-cup]')) {
+        const missing = !row.querySelector('[data-color][aria-pressed="true"]')
+        const blank = row.querySelector('[data-custom]')?.checked && !row.querySelector('[data-cup-text]').value.trim()
+        if (!missing && !blank) continue
+        if (row.querySelector('[data-editor]').hidden) row.querySelector('[data-edit]').click()
+        const current = card.querySelector('[data-index="' + row.dataset.index + '"]')
+        const input = current.querySelector(missing ? '[data-color]' : '[data-cup-text]')
+        const hint = document.createElement('p')
+        hint.className = 'cup-warning'
+        hint.setAttribute('role','alert')
+        hint.textContent = missing ? '請先選擇顏色 · Choose a color' : '請輸入兔名，或關閉雷雕開關 · Enter a name or turn off engraving'
+        current.querySelector('.cup-warning')?.remove()
+        current.querySelector('[data-editor]').prepend(hint)
+        jump(input)
+        return false
+      }
+    }
+    if (!selected(form).length) {
+      const input = form.querySelector('[data-sku]:not(:disabled)')
+      if (input) {
+        input.setCustomValidity('請至少選一件小物 · Select at least one item')
+        jump(input)
+        input.reportValidity()
+        input.setCustomValidity('')
+      }
+      return false
+    }
+    return true
+  }
+
+  document.addEventListener('click', event => {
+    const button = event.target.closest('#merch-form button[type="button"]')
+    if (!button) return
+    const form = button.form
+    if (button.matches('[data-back]')) {
+      const productField = [...form.querySelectorAll('[data-sku]')].find(node => node.dataset.sku === button.dataset.back)
+      const card = productField.closest('.merch-product')
+      const selector = '[data-index="' + button.dataset.number + '"]'
+      const edit = card.querySelector(selector + ' [data-edit]')
+      if (edit.getAttribute('aria-expanded') === 'false') edit.click()
+      jump(card.querySelector(selector + ' [data-edit]'))
+      return
+    }
+    if (button.matches('[data-review]')) {
+      if (checkChoices(form)) {
+        const title = form.querySelector('.merch-checkout h2')
+        title.focus({preventScroll:true})
+        title.scrollIntoView({block:'start'})
+      }
+      return
+    }
+    const card = button.closest('.merch-product')
+    if (!card || !button.matches('[data-color],[data-delta],[data-edit],[data-copy],[data-remove]')) return
+    const field = card.querySelector('[data-sku]')
+    if (field.disabled) return
+    const product = catalog.find(entry => entry.sku === field.dataset.sku)
+    const row = button.closest('[data-cup]')
+    if (button.matches('[data-color]')) {
+      const color = button.dataset.color
+      row.querySelectorAll('[data-color]').forEach(node => node.setAttribute('aria-pressed', String(node === button)))
+      row.querySelector('[data-choice]').textContent = color
+      row.querySelector('.cup-preview')?.style.setProperty('--tone', tint(color))
+      row.querySelector('.cup-warning')?.remove()
+      showColor(card, product, color)
+      updateTotal(form)
+      return
+    }
+    if (button.dataset.delta) {
+      field.value = Math.max(0, Math.min(10, Number(field.value) + Number(button.dataset.delta)))
+      updateTotal(form, field)
+      if (button.classList.contains('cup-add')) jump(card.querySelector('[data-editor]:not([hidden]) [data-color]'))
+      return
+    }
+    const container = card.querySelector('[data-cup-options]')
+    const choices = readOptions(container)
+    const index = Number(row.dataset.index)
+    let active = index
+    if (button.matches('[data-copy]')) {
+      if (choices.length >= 10) return
+      active = choices.length
+      choices.push({ ...choices[index] })
+    } else if (button.matches('[data-remove]')) {
+      choices.splice(index, 1)
+      active = Math.min(index, choices.length - 1)
+    } else if (!row.querySelector('[data-editor]').hidden) {
+      if (!choices[index].color || (choices[index].custom && !choices[index].engraving.trim())) {
+        checkChoices(form)
+        return
+      }
+      active = -1
+    }
+    field.value = choices.length
+    drafts.set(product.sku, choices)
+    container.hidden = !choices.length
+    container.innerHTML = choices.length ? optionFields(product, choices.length, choices, active) : ''
+    container.querySelectorAll('[data-cup]').forEach(fitProof)
+    showColor(card, product, choices[active]?.color)
+    updateTotal(form)
+    const focus = container.querySelector('[data-index="' + (active < 0 ? index : active) + '"] [data-edit]') || field
+    focus.focus({preventScroll:true})
+    if (button.matches('[data-copy]') || focus.getBoundingClientRect().top < 65) jump(focus)
+  })
+
+
 
   function basketMarkup(items) {
     return items.map((item) => {
@@ -310,9 +488,10 @@ export function createMerch({ isDemo, request, escape, update }) {
           (customized ? '<strong>第 ' + (index + 1) + label + ' · ' +
             (choice.color ? escape(choice.color) : '尚未選色') + '</strong>' :
             '<strong>' + escape(item.name) + '</strong>') +
-          (item.engraving ? '<p>雷雕文字　<bdi data-basket-text>' + escape(choice.engraving?.trim() || '未填寫') + '</bdi></p>' : '') +
+          (item.engraving ? '<p>雷雕文字　<bdi data-basket-text data-standard="' + escape(defaults(item).text || '未填寫') + '">' + escape(choice.engraving?.trim() || defaults(item).text || '未填寫') + '</bdi></p>' : '') +
           (choice.color && !matched && url ? '<small>商品示意圖</small>' : '') +
-          '</div></div>'
+          '</div>' + (customized ? '<button type="button" class="basket-edit" data-back="' + escape(item.sku) +
+          '" data-number="' + index + '">編輯<br><small>Edit</small></button>' : '') + '</div>'
       })
       return '<li><div class="basket-heading"><strong>' + escape(item.name) + '</strong><span>數量 × ' +
         item.quantity + '</span></div>' + rows.join('') + '</li>'
@@ -320,27 +499,48 @@ export function createMerch({ isDemo, request, escape, update }) {
   }
 
   function paymentFields() {
-    return '<fieldset class="merch-payment"><legend>付款資料（選填）</legend><div class="merch-contact">' +
-      '<div class="form-field"><label for="merch-payment-method">付款方式</label>' +
-      '<select id="merch-payment-method" name="paymentMethod"><option value="">尚未付款</option>' +
-      '<option value="transfer">轉帳</option><option value="linepay">LINE Pay</option></select></div>' +
-      '<div class="form-field" hidden><label for="merch-account-last5">轉出帳號後五碼</label>' +
+    return '<fieldset class="merch-payment"><legend>03　付款資訊 · Payment</legend><div class="payment-cards">' +
+      [['', '稍後付款', 'Pay later'], ['transfer', '銀行轉帳', 'Transfer'], ['linepay', 'LINE Pay', '已付款']].map(([value,title,sub]) =>
+        '<label><input type="radio" name="paymentMethod" value="' + value + '"' + (!value ? ' checked' : '') +
+        '><span>' + title + '<small>' + sub + '</small></span></label>').join('') +
+      '</div><p class="privacy">已付款請登記付款資料，本站不會扣款。<br>For payment records only. No charge will be made here.</p><div class="merch-contact">' +
+      '<div class="form-field" hidden><label for="merch-account-last5">轉出帳號後五碼 · Last 5 digits</label>' +
       '<input id="merch-account-last5" name="accountLast5" type="text" inputmode="numeric" pattern="[0-9]{5}" autocomplete="off" maxlength="5" disabled></div>' +
-      '<div class="form-field" hidden><label for="merch-payment-date">付款日期</label>' +
+      '<div class="form-field" hidden><label for="merch-payment-date">付款日期 · Payment date</label>' +
       '<input id="merch-payment-date" name="paymentDate" type="date" max="' + SXH3.today() + '" disabled></div>' +
       '</div></fieldset>'
   }
 
+  function fitProof(row) {
+    const proof = row.querySelector('[data-proof]')
+    if (!proof || !proof.offsetWidth) return
+    proof.style.fontSize = '14px'
+    for (let size = 13; size >= 5 && proof.scrollWidth > proof.clientWidth; size--) proof.style.fontSize = size + 'px'
+  }
+
+  function setupDock() {
+    const form = document.querySelector('#merch-form')
+    if (!form || !window.IntersectionObserver) return
+    form.querySelectorAll('[data-cup]').forEach(fitProof)
+    const dock = form.querySelector('.cup-dock')
+    dockObserver = new IntersectionObserver(([entry]) => {
+      dock.hidden = entry.isIntersecting || entry.boundingClientRect.top < 0
+    })
+    dockObserver.observe(form.querySelector('.merch-checkout'))
+  }
+
   function markup() {
+    dockObserver?.disconnect()
     revision += 1
     const heading = '<section class="shell section merch-page"><div class="page-heading">' +
-      '<h1>超亂小物預購</h1></div>'
+      '<h1>超亂小物預購</h1><span class="shop-tag">SXH3 / PREORDER</span></div>'
     const demoNote = isDemo ? '<p class="demo-note">預覽模式・商品與顏色為範例，送出不會建立正式預購。</p>' : ''
     if (state==='new' || state==='loading') return heading + '<div class="notice" role="status">正在讀取商品…</div></section>'
     if (state==='error') return heading + '<div class="notice" role="alert">目前無法取得商品。 <button class="button secondary" type="button" data-merch-retry>重新讀取</button></div></section>'
     if (receipt) {
       return heading + demoNote + '<div class="form-card success" id="merch-receipt" tabindex="-1" role="status">' +
-        '<h2>' + (isDemo ? '試玩預購完成' : '預購已登記') + '</h2><p>商品合計 ' + priceLabel(receipt.total) +
+        '<div class="cheers" aria-hidden="true"><img alt="" src="' + escape(document.querySelector('.brand img')?.src || '') + '"><span>🍻</span></div>' +
+        '<h2>ON ON！' + (isDemo ? '試玩預購完成' : '預購已登記') + '</h2><p>Your preorder has been received!</p><p>商品合計 ' + priceLabel(receipt.total) +
         '</p>' + (receipt.engravingTotal > 0 ? '<p>雷雕加價 ' + priceLabel(receipt.engravingTotal) + '</p>' : '') +
         '<p>預購編號 ' + escape(receipt.orderId) + '</p>' +
         (isDemo && receipt.items ? '<ul class="merch-receipt-options">' + receipt.items.map((item) =>
@@ -352,27 +552,31 @@ export function createMerch({ isDemo, request, escape, update }) {
         ).join('') + '</ul>' : '') + '<button type="button" class="button secondary" data-merch-new>重新選購</button></div></section>'
     }
     if (catalog.length === 0) return heading + '<div class="notice">目前沒有開放預購的小物。</div></section>'
+    queueMicrotask(setupDock)
     orderId ??= newOrderId()
     const startingProduct = catalog.length === 1 ? catalog.find((product) => product.engraving && product.colors?.length) : undefined
     const startingItems = startingProduct ? [{ ...startingProduct, quantity: 1, customizations: drafts.get(startingProduct.sku) || [] }] : []
+    startingItems.forEach(item => { item.customizations = item.customizations.slice(0, 1).map(choice => ({...choice, engraving: choice.custom ? choice.engraving : ''})) })
     const initialPricing = SXH3.preorderPricing(startingItems, engravingFee)
     return heading + demoNote + '<form id="merch-form" novalidate>' +
       '<div class="merch-grid' + (catalog.length > 1 ? ' merch-multiple' : '') + '">' + catalog.map((product, index) => card(product, index, startingProduct?.sku)).join('') + '</div>' +
-      '<div class="form-card merch-checkout"><h2>確認預購</h2>' +
+      '<div class="form-card merch-checkout"><h2 tabindex="-1">01　確認預購 · Review</h2>' +
       '<ul class="merch-basket" id="merch-basket" aria-label="已選品項"' +
       (startingProduct ? '>' + basketMarkup(startingItems) : ' hidden>') + '</ul>' +
       '<p class="privacy" id="merch-engraving-total"' + (initialPricing.engravingTotal ? '' : ' hidden') + '>雷雕加價 <strong>' +
       priceLabel(initialPricing.engravingTotal) + '</strong></p>' +
-      '<p class="merch-total">合計 <strong id="merch-total" aria-live="polite">' + priceLabel(initialPricing.total) + '</strong></p>' +
-      '<div class="merch-contact"><div class="form-field"><label for="merch-name">姓名</label>' +
+      '<p class="merch-total">合計 Total <strong id="merch-total" aria-live="polite">' + priceLabel(initialPricing.total) + '</strong></p>' +
+      '<h2>02　訂購人資料 · Contact</h2><div class="merch-contact"><div class="form-field"><label for="merch-name">姓名 Name</label>' +
       '<input id="merch-name" name="name" autocomplete="name" required maxlength="60"></div>' +
-      '<div class="form-field"><label for="merch-phone">電話</label>' +
+      '<div class="form-field"><label for="merch-phone">電話 Phone</label>' +
       '<input id="merch-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="35"></div>' +
       '<div class="form-field merch-email"><label for="merch-email">Email（選填）</label>' +
       '<input id="merch-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="254"></div></div>' +
       (acceptsPayment ? paymentFields() : '') +
-      '<p class="privacy">送出後由主辦方聯絡確認。</p><p class="form-error" id="merch-error" role="alert"></p>' +
-      '<button class="button primary submit" type="submit">送出預購</button></div></form></section>'
+      '<p class="privacy">送出後由主辦方聯絡確認。<br>We’ll contact you to confirm your order.</p><p class="form-error" id="merch-error" role="alert"></p>' +
+      '<button class="button primary submit" type="submit">送出預購 · Submit</button></div>' +
+      '<div class="cup-dock" hidden><div><small>共 <span data-count>' + startingItems.length + '</span> 件</small><strong data-amount>' +
+      priceLabel(initialPricing.total) + '</strong></div><button type="button" data-review>確認預購 →</button></div></form></section>'
   }
 
   function selected(form) {
@@ -380,16 +584,31 @@ export function createMerch({ isDemo, request, escape, update }) {
       .filter((field) => field.value !== '' && Number(field.value) !== 0)
       .map((field) => ({
         sku: field.dataset.sku, quantity: Number(field.value),
-        customizations: readOptions(field.closest('.merch-product').querySelector('[data-cup-options]')),
+        customizations: readOptions(field.closest('.merch-product').querySelector('[data-cup-options]'))
+          .map(choice => ({color: choice.color, engraving: choice.custom ? choice.engraving : ''})),
       }))
   }
 
   function updateTotal(form, field, textOnly = false) {
     const bySku = new Map(catalog.map((product) => [product.sku, product]))
-    if (field) refreshOptions(field, bySku.get(field.dataset.sku))
+    if (field) {
+      const product = bySku.get(field.dataset.sku)
+      refreshOptions(field, product)
+      const card = field.closest('.merch-product')
+      const picked = card.querySelector('[data-editor]:not([hidden]) [data-color][aria-pressed=true]')
+      if (picked) showColor(card, product, picked.dataset.color)
+    }
     const basket = selected(form).filter(({ quantity }) => Number.isInteger(quantity) && quantity > 0 && quantity <= 10)
     const items = basket.map((item) => ({ ...bySku.get(item.sku), ...item }))
+    if (field) field.closest('.merch-product').querySelectorAll('[data-cup]').forEach(fitProof)
     const pricing = SXH3.preorderPricing(items, engravingFee)
+    for (const input of form.querySelectorAll('[data-sku]')) {
+      const stepper = input.parentElement
+      stepper.firstElementChild.disabled = input.disabled || Number(input.value) <= 0
+      stepper.lastElementChild.disabled = input.disabled || Number(input.value) >= 10
+    }
+    form.querySelector('[data-count]').textContent = items.reduce((total,item) => total + item.quantity, 0)
+    form.querySelector('[data-amount]').textContent = priceLabel(pricing.total)
     const surcharge = form.querySelector('#merch-engraving-total')
     surcharge.hidden = !pricing.engravingTotal
     surcharge.querySelector('strong').textContent = priceLabel(pricing.engravingTotal)
@@ -397,7 +616,7 @@ export function createMerch({ isDemo, request, escape, update }) {
     if (textOnly) {
       const choices = items.filter(item => item.engraving).flatMap(item => item.customizations)
       list.querySelectorAll('[data-basket-text]').forEach((node, index) => {
-        node.textContent = choices[index]?.engraving.trim() || '未填寫'
+        node.textContent = choices[index]?.engraving.trim() || node.dataset.standard
       })
     } else {
       list.innerHTML = basketMarkup(items)
@@ -408,7 +627,7 @@ export function createMerch({ isDemo, request, escape, update }) {
 
   async function submit(form) {
     const button = form.querySelector('button[type="submit"]')
-    if (button.disabled) return
+    if (button.disabled || !checkChoices(form)) return
     const version = revision
     const message = form.querySelector('#merch-error')
     const details = { orderId, ...Object.fromEntries(new FormData(form)), items: selected(form) }
@@ -419,6 +638,7 @@ export function createMerch({ isDemo, request, escape, update }) {
     message.textContent = ''
     button.disabled = true
     button.textContent = '送出中…'
+    form.inert = true
     try {
       const result = isDemo ? { ok: true, orderId: value.orderId, total: value.total, engravingTotal: value.engravingTotal, items: value.items } :
         await request('submitPreorder', { ...details, quotedTotal: value.total, quotedEngraving: value.engravingTotal })
@@ -433,8 +653,9 @@ export function createMerch({ isDemo, request, escape, update }) {
     } catch {
       if (revision === version) message.textContent = '暫時無法完成預購，請稍後再試。'
     } finally {
+      form.inert = false
       button.disabled = false
-      button.textContent = '送出預購'
+      button.textContent = '送出預購 · Submit'
     }
   }
 
@@ -444,5 +665,5 @@ export function createMerch({ isDemo, request, escape, update }) {
     drafts.clear()
     update()
   }
-  return { load, markup, updateTotal, submit, reset, leave: () => { revision += 1; viewer?.dialog.close() } }
+  return { load, markup, updateTotal, submit, reset, leave: () => { dockObserver?.disconnect(); revision += 1; viewer?.dialog.close() } }
 }
