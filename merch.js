@@ -244,7 +244,7 @@ export function createMerch({ isDemo, request, escape, update }) {
       ? '<p lang="zh-Hant">' + escape(lines.slice(0, lastChinese + 1).join('\n').trim()) +
         '</p><p lang="en">' + escape(english) + '</p>'
       : '<p>' + escape(text) + '</p>'
-    return '<details class="merch-description"><summary>商品說明 <span>Product details</span></summary>' +
+    return '<details class="merch-description" open><summary>商品說明 <span>Product details</span></summary>' +
       '<div class="merch-description-copy">' + copy + '</div></details>'
   }
 
