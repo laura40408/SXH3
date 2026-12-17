@@ -218,6 +218,23 @@ export function createMerch({ isDemo, request, escape, update }) {
     return '<div class="merch-gallery" data-photo-gallery><div class="merch-photo" data-photo-surface>' + frames + '</div>' + controls + '</div>'
   }
 
+  function descriptionBlock(value) {
+    const text = String(value || '').trim()
+    if (!text) return ''
+    const lines = text.split(/\r?\n/)
+    // Split only when a Chinese section is followed by a block of English copy.
+    const chinese = /\p{Script=Han}/u
+    const lastChinese = lines.findLastIndex(line => chinese.test(line))
+    const english = lines.slice(lastChinese + 1).join('\n').trim()
+    const bilingual = lastChinese >= 0 && /^[A-Za-z]/.test(english) && english.split('\n').filter(line => /[A-Za-z]/.test(line)).length >= 2
+    const copy = bilingual
+      ? '<p lang="zh-Hant">' + escape(lines.slice(0, lastChinese + 1).join('\n').trim()) +
+        '</p><p lang="en">' + escape(english) + '</p>'
+      : '<p>' + escape(text) + '</p>'
+    return '<section class="merch-description"><h3>商品說明 <span>Product details</span></h3>' +
+      '<div class="merch-description-copy">' + copy + '</div></section>'
+  }
+
   function card(product, index, startingSku) {
     const personalized = product.engraving || product.colors?.length
     const canOrder = !personalized || product.colors?.length > 0
@@ -227,14 +244,15 @@ export function createMerch({ isDemo, request, escape, update }) {
       '<div class="merch-art merch-art-' + index % 3 + '" aria-hidden="true"><span>SXH3</span><small>' + escape(product.sku) + '</small></div>'
     return '<article class="merch-product' + (hasGallery ? ' has-customizations' : '') + '">' + art +
       '<div class="merch-product-body"><h2>' + escape(product.name) + '</h2><p class="merch-price">' +
-      priceLabel(product.price) + '</p><p class="merch-description">' + escape(product.description) + '</p>' +
+      priceLabel(product.price) + '</p>' +
       '<label class="merch-quantity">數量 <input type="number" inputmode="numeric" min="0" max="10" step="1" value="' + initialQuantity + '" ' +
       'data-sku="' + escape(product.sku) + '" aria-label="' + escape(product.name) + '預購數量"' +
       (canOrder ? '' : ' disabled') + '></label>' +
       (canOrder ? '<div data-cup-options' + (initialQuantity || product.engraving ?
         '>' + optionFields(product, Math.max(1, initialQuantity), drafts.get(product.sku) || []) : ' hidden>') + '</div>' :
         '<p class="privacy">顏色待公布。</p>') +
-      (canOrder && product.engraving && !startingSku ? '<p class="privacy merch-zero-note">數量為 0 時不會加入預購。</p>' : '') + '</div></article>'
+      (canOrder && product.engraving && !startingSku ? '<p class="privacy merch-zero-note">數量為 0 時不會加入預購。</p>' : '') + '</div>' +
+      descriptionBlock(product.description) + '</article>'
   }
 
   const readOptions = (container) => Array.from(container?.querySelectorAll('[data-cup]') || []).map((row) => ({
