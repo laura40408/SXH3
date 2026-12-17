@@ -144,11 +144,12 @@ export function createMerch({ isDemo, request, escape, update }) {
     if (stepPhoto(viewer.gallery, event.key === 'ArrowRight' ? 1 : -1)) event.preventDefault()
   })
   document.addEventListener('input', (event) => {
-    if (event.target.matches('#merch-form [data-cup-text]')) updateTotal(event.target.form)
+    if (event.target.matches('#merch-form [data-cup-text]')) updateTotal(event.target.form, null, true)
   })
   document.addEventListener('change', (event) => {
     const field = event.target
     if (field.matches('#merch-form [data-cup-color]')) {
+      updateTotal(field.form)
       const card = field.closest('.merch-product')
       const sku = card.querySelector('[data-sku]').dataset.sku
       const product = catalog.find((entry) => entry.sku === sku)
@@ -190,11 +191,16 @@ export function createMerch({ isDemo, request, escape, update }) {
     update()
   }
 
-  function photo(product) {
+  function photoUrls(product) {
     const colorImages = product.colorImages || []
-    const urls = [...new Set([...(product.imageUrls || []), product.imageUrl, ...colorImages.map(({ url }) => url)].filter(
+    return [...new Set([...(product.imageUrls || []), product.imageUrl, ...colorImages.map(({ url }) => url)].filter(
       (url) => typeof url === 'string' && /^https:\/\/[^\s<>"']+$/i.test(url)
     ))]
+  }
+
+  function photo(product) {
+    const urls = photoUrls(product)
+    const colorImages = product.colorImages || []
     const photos = urls.length ? urls.map((url, index) => {
       const colors = [...new Set(colorImages.filter((entry) => entry.url === url).map(({ color }) => color))]
       const label = colors.length ? '商品照片 ' + (index + 1) + '（' + colors.join('、') + '）' : '商品照片 ' + (index + 1)
@@ -231,8 +237,8 @@ export function createMerch({ isDemo, request, escape, update }) {
       ? '<p lang="zh-Hant">' + escape(lines.slice(0, lastChinese + 1).join('\n').trim()) +
         '</p><p lang="en">' + escape(english) + '</p>'
       : '<p>' + escape(text) + '</p>'
-    return '<section class="merch-description"><h3>商品說明 <span>Product details</span></h3>' +
-      '<div class="merch-description-copy">' + copy + '</div></section>'
+    return '<details class="merch-description"><summary>商品說明 <span>Product details</span></summary>' +
+      '<div class="merch-description-copy">' + copy + '</div></details>'
   }
 
   function card(product, index, startingSku) {
@@ -288,6 +294,31 @@ export function createMerch({ isDemo, request, escape, update }) {
       (engravingFee ? '填寫雷雕文字每杯加 ' + priceLabel(engravingFee) + '。' : '') + '</p>' : '')
   }
 
+  function basketMarkup(items) {
+    return items.map((item) => {
+      const urls = photoUrls(item)
+      const customized = item.engraving || item.colors?.length
+      const rows = Array.from({ length: customized ? item.quantity : 1 }, (_, index) => {
+        const choice = item.customizations[index] || {}
+        const matched = item.colorImages?.find(entry => entry.color === choice.color)?.url
+        const url = urls.includes(matched) ? matched : urls[0]
+        const label = item.engraving ? ' 杯' : ' 件'
+        const thumbnail = '<div class="basket-thumb">' +
+          (url ? '<img data-product-photo hidden alt="" src="' + escape(url) + '">' : '') +
+          '<span>' + (url ? '示意圖' : '暫無圖') + '</span></div>'
+        return '<div class="basket-row">' + thumbnail + '<div>' +
+          (customized ? '<strong>第 ' + (index + 1) + label + ' · ' +
+            (choice.color ? escape(choice.color) : '尚未選色') + '</strong>' :
+            '<strong>' + escape(item.name) + '</strong>') +
+          (item.engraving ? '<p>雷雕文字　<bdi data-basket-text>' + escape(choice.engraving?.trim() || '未填寫') + '</bdi></p>' : '') +
+          (choice.color && !matched && url ? '<small>商品示意圖</small>' : '') +
+          '</div></div>'
+      })
+      return '<li><div class="basket-heading"><strong>' + escape(item.name) + '</strong><span>數量 × ' +
+        item.quantity + '</span></div>' + rows.join('') + '</li>'
+    }).join('')
+  }
+
   function paymentFields() {
     return '<fieldset class="merch-payment"><legend>付款資料（選填）</legend><div class="merch-contact">' +
       '<div class="form-field"><label for="merch-payment-method">付款方式</label>' +
@@ -329,7 +360,7 @@ export function createMerch({ isDemo, request, escape, update }) {
       '<div class="merch-grid' + (catalog.length > 1 ? ' merch-multiple' : '') + '">' + catalog.map((product, index) => card(product, index, startingProduct?.sku)).join('') + '</div>' +
       '<div class="form-card merch-checkout"><h2>確認預購</h2>' +
       '<ul class="merch-basket" id="merch-basket" aria-label="已選品項"' +
-      (startingProduct ? '><li>' + escape(startingProduct.name) + ' × 1</li>' : ' hidden>') + '</ul>' +
+      (startingProduct ? '>' + basketMarkup(startingItems) : ' hidden>') + '</ul>' +
       '<p class="privacy" id="merch-engraving-total"' + (initialPricing.engravingTotal ? '' : ' hidden') + '>雷雕加價 <strong>' +
       priceLabel(initialPricing.engravingTotal) + '</strong></p>' +
       '<p class="merch-total">合計 <strong id="merch-total" aria-live="polite">' + priceLabel(initialPricing.total) + '</strong></p>' +
@@ -353,16 +384,24 @@ export function createMerch({ isDemo, request, escape, update }) {
       }))
   }
 
-  function updateTotal(form, field) {
+  function updateTotal(form, field, textOnly = false) {
     const bySku = new Map(catalog.map((product) => [product.sku, product]))
     if (field) refreshOptions(field, bySku.get(field.dataset.sku))
     const basket = selected(form).filter(({ quantity }) => Number.isInteger(quantity) && quantity > 0 && quantity <= 10)
-    const pricing = SXH3.preorderPricing(basket.map((item) => ({ ...bySku.get(item.sku), ...item })), engravingFee)
+    const items = basket.map((item) => ({ ...bySku.get(item.sku), ...item }))
+    const pricing = SXH3.preorderPricing(items, engravingFee)
     const surcharge = form.querySelector('#merch-engraving-total')
     surcharge.hidden = !pricing.engravingTotal
     surcharge.querySelector('strong').textContent = priceLabel(pricing.engravingTotal)
     const list = form.querySelector('#merch-basket')
-    list.innerHTML = basket.map(({ sku, quantity }) => '<li>' + escape(bySku.get(sku).name) + ' × ' + quantity + '</li>').join('')
+    if (textOnly) {
+      const choices = items.filter(item => item.engraving).flatMap(item => item.customizations)
+      list.querySelectorAll('[data-basket-text]').forEach((node, index) => {
+        node.textContent = choices[index]?.engraving.trim() || '未填寫'
+      })
+    } else {
+      list.innerHTML = basketMarkup(items)
+    }
     list.hidden = !basket.length
     form.querySelector('#merch-total').textContent = priceLabel(pricing.total)
   }
