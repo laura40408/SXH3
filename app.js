@@ -168,63 +168,76 @@ import { createMerch } from './merch.js'
     return '<div><dt>' + label + ' <span>' + english + '</span></dt><dd>' + content + '</dd></div>'
   }
 
-  function placeLabel(place) {
-    const maps = /^https:\/\//i.test(place)
-    if (!maps) return value(place)
-    return '<a href="' + escape(place) + '" target="_blank" rel="noopener noreferrer">開啟集合地點</a>'
+  function meeting(place) {
+    const raw = String(place || '').trim()
+    const url = raw.match(/https:\/\/[^\s<>"']+/i)?.[0] || ''
+    const text = raw.replace(url, '').trim()
+    const [first, ...rest] = text.split(/\r?\n/)
+    const split = first.match(/^(.+?)[（(](.+)$/)
+    const name = (split ? split[1].trim() : first) || (url ? '集合地點' : '地點待公布')
+    if (split) rest.unshift(split[2].replace(/[）)]$/, ''))
+    const directions = rest.join('\n').trim()
+    const map = url ? '<a class="map-link" href="' + escape(url) +
+      '" target="_blank" rel="noopener noreferrer">開啟地圖 ↗</a>' : ''
+    return { name: escape(name), directions: escape(directions), map }
   }
 
-  function runPhoto(run) {
+  function placeLabel(place) {
+    const { name, directions, map } = meeting(place)
+    return name + (directions ? '<span class="trail-note">' + directions + '</span>' : '') + (map ? '<br>' + map : '')
+  }
+
+  function runImage(run) {
     if (!run.imageUrl) return ''
     let url
     try { url = new URL(run.imageUrl) } catch { return '' }
     if (url.protocol !== 'https:' || url.username || url.password) return ''
-    let source = url.href
-    if (url.hostname === 'drive.google.com') {
-      const id = url.pathname.match(/^\/file\/d\/([\w-]+)/)?.[1] || url.searchParams.get('id')
-      if (!id || !/^[\w-]+$/.test(id)) return ''
-      const preview = new URL('https://drive.google.com/thumbnail')
-      preview.searchParams.set('id', id)
-      preview.searchParams.set('sz', 'w1800')
-      if (url.searchParams.has('resourcekey')) preview.searchParams.set('resourcekey', url.searchParams.get('resourcekey'))
-      source = preview.href
-    }
-    return '<a class="run-photo" href="' + escape(url.href) + '" target="_blank" rel="noopener noreferrer">' +
+    if (url.hostname !== 'drive.google.com') return url.href
+    const id = url.pathname.match(/^\/file\/d\/([\w-]+)/)?.[1] || url.searchParams.get('id')
+    if (!id || !/^[\w-]+$/.test(id)) return ''
+    const preview = new URL('https://drive.google.com/thumbnail')
+    preview.searchParams.set('id', id)
+    preview.searchParams.set('sz', 'w1800')
+    if (url.searchParams.has('resourcekey')) preview.searchParams.set('resourcekey', url.searchParams.get('resourcekey'))
+    return preview.href
+  }
+
+  function runPhoto(run) {
+    const source = runImage(run)
+    if (!source) return ''
+    return '<a class="run-photo" href="' + escape(run.imageUrl) + '" target="_blank" rel="noopener noreferrer">' +
       '<img src="' + escape(source) + '" referrerpolicy="no-referrer" decoding="async" alt="' + runLabel(run) + '活動圖片">' +
       '<span>開啟原圖 ↗</span></a>'
   }
 
   main.addEventListener('error', event => {
+    if (event.target.matches?.('.trail-thumb img')) {
+      event.target.parentElement.remove()
+      return
+    }
     if (!event.target.matches?.('.run-photo img')) return
     const link = event.target.parentElement
     event.target.remove()
     link.querySelector('span').textContent = '無法顯示預覽，開啟原圖 ↗'
   }, true)
 
-  function runDetails(run, { featured = false, pageTitle = featured, showAction = true, showDetail = !pageTitle } = {}) {
-    const photo = pageTitle && !featured ? runPhoto(run) : ''
-    const heading = pageTitle ? 'h1' : 'h2'
-    const label = featured ? '下一次跑次' : ''
-    const dateText = featured
-      ? '<span class="run-date-main">' + escape(run.date.replaceAll('-', '/')) + '</span>' +
-        '<span class="run-date-meta">' + escape(weekday.format(new Date(run.date + 'T00:00:00Z')) + (run.time ? ' · ' + run.time : '')) + '</span>'
-      : dateLabel(run)
-    const date = field('日期', 'DATE', '<time datetime="' + escape(run.date + (run.time ? 'T' + run.time + '+08:00' : '')) + '">' + dateText + '</time>')
-    const place = field('地點', 'PLACE', placeLabel(run.place))
-    const other = field('兔子', 'HARE', value(run.hare)) + field('副兔', 'COHARE', value(run.cohare)) +
-      field('距離', 'DISTANCE', units(run.distance, 'km')) + field('爬升', 'ELEVATION', units(run.elevation, 'm'))
-    const checkInAction = showAction && isOpen(run) ? routeLink(checkInRoute(run.id), '我要參加', 'button primary') : ''
-    const detailAction = showAction && showDetail ? routeLink(runRoute(run.id), '查看跑次') : ''
-    const action = checkInAction || detailAction ? '<div class="run-actions">' + checkInAction + detailAction + '</div>' : ''
-    const facts = featured
-      ? '<dl class="details run-essentials">' + date + place + '</dl>' + action + '<dl class="details run-extra">' + other + '</dl>'
-      : '<dl class="details">' + date + place + other + '</dl>'
-    return '<article class="run-card' + (featured ? ' featured-run' : '') + '">' +
-      '<div class="run-title"><div>' + (label ? '<p class="eyebrow">' + label + '</p>' : '') + '<' + heading + '>' + runLabel(run) + '</' + heading + '></div>' +
-      '<span class="run-status' + (isOpen(run) ? '' : ' past') + '">' + (isOpen(run) ? '開放報到' : '已結束') + '</span></div>' +
-      facts + (photo ? action + photo : '') + '<div class="run-story"><p class="story-title">跑次介紹</p><p>' + value(run.story) + '</p></div>' +
-      (featured || photo ? '' : action) + '</article>'
+  const joinButton = run => isOpen(run) ? routeLink(checkInRoute(run.id), '我要參加', 'button primary') : ''
+  const runDay = run => escape(weekday.format(new Date(run.date + 'T00:00:00Z')))
+  const shortDate = run => escape(run.date.slice(5).replace('-', '.'))
+  const timeText = run => run.time ? escape(run.time) : '時間待公布'
+  const sessionDate = run => dateLabel(run) + (run.time ? '' : ' · 時間待公布')
+
+  function runDetails(run) {
+    return '<article class="run-card"><div class="run-title"><h1>' + runLabel(run) + '</h1>' +
+      '<span class="run-status' + (isOpen(run) ? '' : ' past') + '">' + (isOpen(run) ? '開放參加' : '已結束') + '</span></div>' +
+      '<dl class="details">' + field('日期', 'DATE', sessionDate(run)) + field('地點', 'PLACE', placeLabel(run.place)) +
+      field('兔子', 'HARE', value(run.hare)) + field('副兔', 'COHARE', value(run.cohare)) +
+      field('距離', 'DISTANCE', units(run.distance, 'km')) + field('爬升', 'ELEVATION', units(run.elevation, 'm')) + '</dl>' +
+      (isOpen(run) ? '<div class="run-actions">' + joinButton(run) + '</div>' : '') + runPhoto(run) +
+      '<div class="run-story"><p class="story-title">跑次介紹</p><p>' + value(run.story) + '</p></div></article>'
   }
+
+
 
   function statePanel(empty) {
     if (loading) return '<div class="notice" role="status">正在讀取跑次…</div>'
@@ -232,40 +245,117 @@ import { createMerch } from './merch.js'
     return '<div class="notice">' + empty + '</div>'
   }
 
+  function nextRun(run) {
+    const { name, directions, map } = meeting(run.place)
+    const contours = Array.from({length:18}, (_,i) => '<path transform="translate(' + i*15 +
+      ' 0)" d="M40 345C-10 160 268 266 140 120S270 60 224 -42"/>').join('')
+    const artwork = '<svg class="trail-art" aria-hidden="true" viewBox="0 0 440 300" preserveAspectRatio="xMaxYMid slice">' +
+      '<g fill="none" stroke="#93bb91" opacity=".45">' + contours + '</g>' +
+      '<path d="M100 325 Q325 240 230 172T330 82" fill="none" stroke="#e2f773" stroke-width="3" stroke-dasharray="6 6"/>' +
+      '<circle cx="330" cy="82" r="9" fill="#e2f773"/><circle cx="330" cy="82" r="18" fill="none" stroke="#e2f773"/></svg>'
+    return '<article class="trail-home"><div class="trail-hero">' + artwork +
+      '<p>下一跑　/　RUN #' + escape(run.id) + '　·　' + escape(run.date.slice(0,4)) + '</p>' +
+      '<h1><time datetime="' + escape(run.date) + '">' + shortDate(run) + '</time> <small>' + runDay(run) + '</small></h1>' +
+      '<div class="trail-lead">' + name + ' · ' + timeText(run) + '</div><div class="run-actions">' +
+      joinButton(run) + routeLink('runs', '所有跑次', 'button trail-ghost') + '</div></div>' +
+      '<div class="trail-pair"><section class="run-card"><p class="trail-kicker">集合地點　/　MEET UP</p>' +
+      '<h2>' + name + '</h2>' + (directions ? '<p class="trail-note">' + directions + '</p>' : '') + map + '</section>' +
+      '<section class="run-card"><p class="trail-kicker">跑次資訊　/　RUN INFO</p><dl class="trail-stats">' +
+      field('兔子', 'HARE', value(run.hare)) + (run.cohare ? field('副兔','COHARE',value(run.cohare)) : '') +
+      field('距離','KM',units(run.distance,'km')) + field('爬升','M',units(run.elevation,'m')) + '</dl></section></div>' +
+      (run.story ? '<details class="run-card trail-story"><summary>' + runLabel(run) +
+        '的故事</summary><p>' + escape(run.story) + '</p></details>' : '') +
+      routeLink(runRoute(run.id), runImage(run) ? '查看跑次詳情與圖片 →' : '查看跑次詳情 →', 'text-link trail-more') + '</article>'
+  }
+
   function home(next) {
-    const content = next && !loading && !listError
-      ? runDetails(next, { featured: true, showDetail: true })
-      : '<h1 class="home-heading">下一次跑次</h1>' + statePanel('目前還沒有公布新的跑次。')
+    const content = next && !loading && !listError ? nextRun(next) :
+      '<h1 class="home-heading">下一次跑次</h1>' + statePanel('目前還沒有公布新的跑次。')
     return '<section class="shell home-next">' + content + demoBadge +
       '<nav class="home-links" aria-label="網站功能">' +
       routeLink('runs', '跑次總覽', 'home-link') + routeLink('check-in', '參加跑步', 'home-link') +
       routeLink('merch', '小物預購', 'home-link') + '</nav></section>'
   }
 
+  const filters = { upcoming: { query:'', month:'' }, past: { query:'', month:'' } }
+  const currentTab = () => route === 'runs/past' ? 'past' : 'upcoming'
+
+  function runRow(run) {
+    const photo = runImage(run)
+    const thumb = photo ? routeLink(runRoute(run.id), '<img loading="lazy" referrerpolicy="no-referrer" src="' +
+      escape(photo) + '" alt="' + runLabel(run) + '活動圖片">', 'trail-thumb') : ''
+    const meta = [timeText(run), escape(run.hare), run.distance ? units(run.distance,'km') : ''].filter(Boolean).join(' · ')
+    return '<article class="run-card trail-row"><div class="trail-date">' + escape(run.date.slice(0,4)) +
+      '<strong>' + shortDate(run) + '</strong>' + runDay(run) + '</div><div class="trail-summary">' +
+      '<p class="trail-kicker">' + runLabel(run) + (isOpen(run) ? '' : ' · 已結束') + '</p>' +
+      '<h2>' + meeting(run.place).name + '</h2><p>' + meta + '</p></div>' + thumb +
+      '<div class="run-actions">' + routeLink(runRoute(run.id), '查看詳情') + joinButton(run) + '</div></article>'
+  }
+
+  function filteredRows(list, filter) {
+    const term = filter.query.trim().toLowerCase()
+    const matches = list.filter(run => run.date.startsWith(filter.month) &&
+      [run.id, '#' + run.id, '第' + run.id + '跑', run.place, run.hare, run.cohare]
+        .some(item => String(item || '').toLowerCase().includes(term)))
+    return '<p class="trail-result" role="status">共 ' + matches.length + ' 跑</p>' +
+      (matches.length ? matches.map(runRow).join('') :
+        '<div class="notice">沒有符合的跑次。<button class="button secondary" data-clear-filter type="button">清除篩選</button></div>')
+  }
+
   function schedule(grouped) {
-    const upcoming = route !== 'runs/past'
-    const list = upcoming ? grouped.upcoming : grouped.past
-    return '<section class="shell section page"><div class="page-heading"><h1>跑次總覽</h1></div>' +
+    const key = currentTab()
+    const upcoming = key === 'upcoming'
+    const list = grouped[key]
+    const filter = filters[key]
+    const months = [...new Set(list.map(run => run.date.slice(0,7)))]
+    if (!months.includes(filter.month)) filter.month = ''
+    const fields = '<div class="trail-filters"><input type="search" data-run-search aria-label="搜尋跑次、地點或兔子" ' +
+      'placeholder="搜尋跑次、地點或兔子" value="' + escape(filter.query) + '">' +
+      '<select data-run-month aria-label="篩選月份"><option value="">所有月份</option>' +
+      months.map(m => '<option' + (filter.month === m ? ' selected' : '') + ' value="' + escape(m) + '">' +
+        escape(m.replace('-', '/')) + '</option>').join('') + '</select></div>'
+    return '<section class="shell section page trail-page"><div class="page-heading"><h1>跑次總覽</h1></div>' +
       demoBadge + '<div class="segmented" aria-label="跑次篩選">' +
       '<button type="button" data-tab="upcoming" aria-pressed="' + upcoming + '">即將舉行<span>' + grouped.upcoming.length + '</span></button>' +
       '<button type="button" data-tab="past" aria-pressed="' + !upcoming + '">以往跑次<span>' + grouped.past.length + '</span></button></div>' +
       (loading || listError || !list.length ? statePanel(upcoming ? '目前還沒有公布新的跑次。' : '目前沒有以往跑次。') :
-        '<div class="run-list">' + list.map((run) => runDetails(run)).join('') + '</div>') + '</section>'
+        fields + '<div class="run-list">' + filteredRows(list, filter) + '</div>') + '</section>'
   }
+
+  function applyRunFilters() {
+    const key = currentTab()
+    const filter = filters[key]
+    filter.query = main.querySelector('[data-run-search]').value
+    filter.month = main.querySelector('[data-run-month]').value
+    main.querySelector('.run-list').innerHTML = filteredRows(SXH3.sortRuns(runs)[key], filter)
+  }
+  main.addEventListener('input', event => {
+    if (event.target.matches('[data-run-search]')) applyRunFilters()
+  })
+  main.addEventListener('change', event => {
+    if (event.target.matches('[data-run-month]')) applyRunFilters()
+  })
+  main.addEventListener('click', event => {
+    if (!event.target.closest('[data-clear-filter]')) return
+    const input = main.querySelector('[data-run-search]')
+    input.value = main.querySelector('[data-run-month]').value = ''
+    applyRunFilters()
+    input.focus()
+  })
+
+
 
   function runPage(run) {
     const back = routeLink(run && !isOpen(run) ? 'runs/past' : 'runs', '返回跑次總覽', 'text-link back')
     const detail = loading || listError || !run
       ? '<div class="page-heading"><h1>跑次詳情</h1></div>' + statePanel('找不到這個跑次。')
-      : runDetails(run, { pageTitle: true })
+      : runDetails(run)
     return '<section class="shell section page">' + back + demoBadge + detail + '</section>'
   }
 
   function availableCheckIns(upcoming) {
-    if (loading || listError || !upcoming.length) return statePanel('目前沒有開放報到的跑次。')
-    return '<ul class="check-in-list" aria-label="可報到跑次">' + upcoming.map((run) =>
-      '<li><div><strong>' + runLabel(run) + '</strong><p>' + dateLabel(run) + ' · ' + placeLabel(run.place) + '</p></div>' +
-      routeLink(checkInRoute(run.id), '第 ' + escape(run.id) + ' 跑報到', 'button primary') + '</li>').join('') + '</ul>'
+    if (loading || listError || !upcoming.length) return statePanel('目前沒有開放參加的跑次。')
+    return '<div class="run-list">' + upcoming.map(runRow).join('') + '</div>'
   }
 
   const input = (id, label, english, attrs) => '<div class="form-field"><label for="' + id + '">' + label + ' <span>' + english +
@@ -273,21 +363,29 @@ import { createMerch } from './merch.js'
     '" name="' + id + '" aria-describedby="' + id + '-error" ' + attrs + '><p class="field-error" id="' + id + '-error"></p></div>'
 
   function checkIn(run, specific, upcoming) {
-    const heading = '<section class="shell section page">' + routeLink('runs', '返回跑次總覽', 'text-link back') +
-      '<div class="page-heading"><h1>參加跑步</h1></div>' + demoBadge
-    if (!specific) return heading + availableCheckIns(upcoming) + '</section>'
-    if (loading || listError || !run) return heading + statePanel('找不到可報到的跑次。') + '</section>'
-    return heading + '<div class="check-layout"><div class="check-context">' + runDetails(run, { showAction: false }) + '</div>' +
-      (isOpen(run) ? '<div class="form-card"><h2>填寫報到資料</h2><form id="check-in-form" data-run-id="' + escape(run.id) + '" novalidate>' +
+    const heading = '<section class="shell section page trail-page"><div class="page-heading"><h1>我要參加</h1></div>' + demoBadge
+    if (!specific && upcoming.length !== 1) return heading + availableCheckIns(upcoming) + '</section>'
+    if (loading || listError || !run) return heading + statePanel('找不到可參加的跑次。') + '</section>'
+    const { name, map } = meeting(run.place)
+    const change = upcoming.length > 1 ? routeLink('check-in','更換跑次','text-link') :
+      routeLink('runs','跑次總覽','text-link')
+    const context = '<article class="run-card trail-context"><div class="trail-line"><span class="trail-kicker">' +
+      runLabel(run) + '</span>' + change + '</div><h2>' + name + '</h2><p>' + sessionDate(run) +
+      '</p><div class="trail-line">' + map + routeLink(runRoute(run.id),'查看詳情','text-link') + '</div></article>'
+    return heading + '<div class="check-layout">' + context +
+      (isOpen(run) ? '<div class="form-card"><h2>參加資料</h2><form id="check-in-form" data-run-id="' + escape(run.id) + '" novalidate>' +
       input('name', '姓名', 'Name', 'type="text" maxlength="60" placeholder="請輸入姓名"') +
       input('phone', '電話', 'Phone', 'type="tel" inputmode="tel" maxlength="35" placeholder="0912 345 678"') +
       input('birthday', '生日', 'Birthday', 'type="date" min="1900-01-01" max="' + SXH3.today() + '"') +
-      (bashWishEnabled ? '<label class="bash-wish"><span>許願吃 Bash</span><input type="checkbox" role="switch" name="bashWish" value="yes">' +
+      (bashWishEnabled ? '<label class="bash-wish"><span>許願吃 Bash<small>選填，方便主辦方估算人數</small></span>' +
+        '<input type="checkbox" role="switch" name="bashWish" value="yes">' +
         '<span class="bash-track" aria-hidden="true"><span class="bash-can"></span></span></label>' : '') +
       '<p class="privacy">姓名、電話與生日由主辦方用於報到核對。</p><p class="form-error" id="form-message" role="alert"></p>' +
-      '<button class="button primary submit" type="submit">我要參加</button></form></div>' :
-      '<div class="notice">這個跑次已結束，報到已關閉。</div>') + '</div></section>'
+      '<button class="button primary submit" type="submit">確認參加' + runLabel(run) + '</button></form></div>' :
+      '<div class="notice">這個跑次已結束，已停止受理。' + routeLink('runs','查看其他跑次') + '</div>') + '</div></section>'
   }
+
+
 
   function render(moveFocus = false) {
     renderVersion += 1
@@ -442,15 +540,17 @@ import { createMerch } from './merch.js'
     formErrors(errors, form)
     if (Object.keys(errors).length) return
     button.disabled = true
-    button.textContent = '報到中…'
+    const buttonLabel = button.textContent
+    button.textContent = '送出中…'
     try {
       const result = await request('submitCheckIn', { ...validated, ...(bashWishEnabled ? { bashWish: payload.bashWish === 'yes' } : {}) })
       if (version !== renderVersion) return
       if (result?.ok) {
         const container = form.parentElement
         container.innerHTML = '<div class="success" role="status" tabindex="-1"><span class="success-mark" aria-hidden="true">✓</span>' +
-          '<h2>' + (isDemo ? '試玩報到完成' : '報到成功') + '</h2><p>' + runLabel(run) +
-          (isDemo ? '的範例流程已完成。' : '的報到已登記，跑場見！') + '</p>' + routeLink('runs', '查看跑次') + '</div>'
+          '<h2>' + (isDemo ? '試玩完成' : 'ON ON！參加成功') + '</h2><p>' + runLabel(run) + ' · ' + meeting(run.place).name +
+          '</p><p>' + sessionDate(run) + '</p>' + (bashWishEnabled ? '<p>' + (payload.bashWish === 'yes' ? '已許願吃 Bash' : '未許願吃 Bash') + '</p>' : '') +
+          meeting(run.place).map + routeLink(runRoute(run.id), '查看跑次詳情') + '</div>'
         container.querySelector('.success').focus()
       } else {
         formErrors(result?.errors || {}, form)
@@ -460,7 +560,7 @@ import { createMerch } from './merch.js'
       if (version === renderVersion) note.textContent = error.message
     } finally {
       button.disabled = false
-      button.textContent = '我要參加'
+      button.textContent = buttonLabel
     }
   })
 
