@@ -437,3 +437,29 @@ nav .nav-check { border-radius: .35rem; padding: .55rem .8rem; border: 1px solid
   .basket-row { flex-wrap:wrap }
   .basket-row > div:nth-child(2) { flex:1 }
 }
+
+/* Merch sharing */
+.share-shop, .share-list > *, .share-code a, .share-code button {
+  display:flex; align-items:center; gap:.6rem; min-height:2.8rem; padding:.6rem .9rem;
+  font:inherit; font-weight:700; border-radius:.65rem; text-decoration:none; cursor:pointer;
+}
+.share-shop,.share-code a { background:#203e2e; color:var(--accent); border:0; justify-content:center }
+.share-shop { margin-left:auto; white-space:nowrap }
+.share-shop svg,.share-list svg { width:1.25rem; height:1.25rem; flex:none }
+.shop-share .qr-dialog-heading { align-items:center; margin-bottom:.8rem }
+.share-list:not([hidden]) { display:grid; gap:.4rem }
+.share-list > *, .share-code button { color:#203e2e; border:1px solid var(--line); background:white }
+.share-list > *:hover,.share-code button:hover { background:#f2f7e8 }
+.share-list a:first-child svg { color:#008842 }
+.share-list [data-dm="Instagram"] svg { color:#bf2871 }
+.share-list [data-dm="Messenger"] svg { color:#2560cb }
+.shop-share input { width:100%; margin:.8rem 0 .45rem; font:clamp(.75rem,3.6vw,.9rem) system-ui; color:#395234; border:0; padding:.6rem .35rem; background:#f3f6f2; text-align:center; border-radius:.45rem }
+.share-code { text-align:center }
+.share-code button,.share-code a { width:100%; justify-content:center; margin-top:.55rem }
+.shop-share [hidden] { display:none }
+@media(max-width:620px) {
+  .merch-page .shop-tag { display:none }
+  .merch-page .page-heading { column-gap:.35rem }
+  .merch-page .page-heading h1 { font-size:clamp(1.28rem,7vw,1.9rem) }
+  .share-shop { gap:.32rem; padding:.5rem .65rem }
+}

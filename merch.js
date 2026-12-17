@@ -11,7 +11,7 @@ const amount = new Intl.NumberFormat('zh-TW')
 const priceLabel = (price) => price === null ? '價格待公布' : 'NT$ ' + amount.format(price)
 const newOrderId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (part) => part.toString(16).padStart(2, '0')).join('').toUpperCase()
 
-export function createMerch({ isDemo, request, escape, update }) {
+export function createMerch({ isDemo, request, escape, drawQr, update }) {
   let catalog = []
   let acceptsPayment = false
   let engravingFee = 0
@@ -529,11 +529,107 @@ export function createMerch({ isDemo, request, escape, update }) {
     dockObserver.observe(form.querySelector('.merch-checkout'))
   }
 
+  const shopUrl = 'https://sxh3.laurachou.com/#merch'
+  const shopTitle = 'SXH3 超亂小物預購'
+  const lineUrl = 'https://line.me/R/share?text=' + encodeURIComponent(shopTitle + '\n' + shopUrl)
+  const icons = {
+    share: 'M12 15V3m-5 5 5-5 5 5M5 11H3v10h18V11h-2',
+    copy: 'M9 9h12v12H9zM5 15H3V3h12v2',
+    qr: 'M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h2v2h-2zM21 15v3m-6 3h6',
+    line: 'M21 11a9 7.5 0 1 0-10 7.4L10 22c5-2 11-6 11-11ZM8 11h.1m3.9 0h.1m3.9 0h.1',
+    ig: 'M8 3h8q5 0 5 5v8q0 5-5 5H8q-5 0-5-5V8q0-5 5-5ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM17.5 6.5h.1',
+    fb: 'M21 11.5A9 8.5 0 1 0 6 18v4l4-2a9 8.5 0 0 0 11-8.5ZM6.5 14l5-5 2 3 4-2.5-5 5-2-3Z'
+  }
+  const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="' + icons[name] + '"/></svg>'
+  let shareDialog
+
+  function openShare(qrOnly = false) {
+    if (shareDialog?.open) return
+    const dialog = document.createElement('dialog')
+    shareDialog = dialog
+    dialog.className = 'qr-dialog shop-share'
+    dialog.setAttribute('aria-labelledby', 'shop-share-title')
+    dialog.innerHTML = '<div class="qr-dialog-heading"><h2 id="shop-share-title">分享超亂小物預購</h2>' +
+      '<button type="button" class="qr-close" aria-label="關閉分享" autofocus>×</button></div>' +
+      '<div class="share-list">' +
+      '<a target="_blank" rel="noopener noreferrer" href="' + lineUrl + '">' + icon('line') + '傳送給 LINE 好友</a>' +
+      '<button type="button" data-copy-link>' + icon('copy') + '複製連結</button>' +
+      '<button type="button" data-open-code>' + icon('qr') + '開啟 QR Code</button>' +
+      '<a data-dm="Instagram" target="_blank" rel="noopener noreferrer" href="https://www.instagram.com/direct/inbox/">' + icon('ig') + 'Instagram 私訊</a>' +
+      '<a data-dm="Messenger" target="_blank" rel="noopener noreferrer" href="https://www.facebook.com/messages/">' + icon('fb') + 'Facebook Messenger</a>' +
+      (navigator.share ? '<button type="button" data-native>' + icon('share') + '更多分享方式</button>' : '') +
+      '</div><div class="share-code" hidden><canvas class="qr-image" role="img" aria-label="超亂小物預購 QR Code"></canvas>' +
+      '<p>掃碼開啟小物預購頁</p><a download="SXH3-merch-QR.png">下載 QR Code（PNG）</a>' +
+      '<button type="button" data-back-share>返回分享選單</button></div>' +
+      '<input type="text" readonly aria-label="小物預購網址" value="' + shopUrl + '">' +
+      '<p class="qr-message" role="status"></p>'
+    const list = dialog.querySelector('.share-list')
+    const code = dialog.querySelector('.share-code')
+    const message = dialog.querySelector('[role=status]')
+    const url = dialog.querySelector('input')
+    const hint = 'IG 和 Messenger 會先複製連結並開啟收件匣，再選擇朋友貼上送出。'
+    function showCode(visible) {
+      list.hidden = visible
+      code.hidden = !visible
+      message.textContent = visible ? '' : hint
+      if (visible) {
+        const canvas = code.querySelector('canvas')
+        const download = code.querySelector('a')
+        try {
+          drawQr(canvas, shopUrl, 32)
+          download.href = canvas.toDataURL('image/png')
+        } catch {
+          canvas.hidden = download.hidden = code.querySelector('p').hidden = true
+          message.textContent = '無法產生 QR Code，請改用上方連結。'
+        }
+      }
+      if (dialog.open) dialog.querySelector(visible ? '[data-back-share]' : '[data-open-code]').focus()
+    }
+    function selectLink() { url.focus(); url.select() }
+    url.addEventListener('click', selectLink)
+    dialog.querySelector('.qr-close').onclick = () => dialog.close()
+    dialog.querySelector('[data-open-code]').onclick = () => showCode(true)
+    dialog.querySelector('[data-back-share]').onclick = () => showCode(false)
+    dialog.querySelector('[data-native]')?.addEventListener('click', async () => {
+      try { await navigator.share({ title: shopTitle, url: shopUrl }) }
+      catch (error) { if (error.name !== 'AbortError') message.textContent = '請改用複製連結。' }
+    })
+    for (const button of dialog.querySelectorAll('[data-copy-link], [data-dm]')) {
+      button.addEventListener('click', async event => {
+        const dm = button.dataset.dm
+        if (dm && button.dataset.ready) { delete button.dataset.ready; return }
+        event.preventDefault()
+        try {
+          await navigator.clipboard.writeText(shopUrl)
+          message.textContent = dm ? '已複製，請選擇朋友並貼上連結。' : '已複製小物預購連結！'
+          if (dm) {
+            button.dataset.ready = 'yes'
+            button.click()
+          }
+        } catch {
+          selectLink()
+          if (dm) button.dataset.ready = 'yes'
+          message.textContent = '請手動複製上方網址' + (dm ? '，再按一次開啟 ' + dm + '。' : '。')
+        }
+      })
+    }
+    dialog.addEventListener('close', () => { dialog.remove(); if (shareDialog === dialog) shareDialog = null }, {once:true})
+    document.body.append(dialog)
+    showCode(qrOnly)
+    dialog.showModal()
+  }
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-share-shop]')) openShare()
+  })
+
+
+
   function markup() {
     dockObserver?.disconnect()
     revision += 1
     const heading = '<section class="shell section merch-page"><div class="page-heading">' +
-      '<h1>超亂小物預購</h1><span class="shop-tag">SXH3 / PREORDER</span></div>'
+      '<h1>超亂小物預購</h1><span class="shop-tag">SXH3 / PREORDER</span>' +
+      '<button type="button" class="share-shop" aria-haspopup="dialog" data-share-shop>' + icon('share') + '分享</button></div>'
     const demoNote = isDemo ? '<p class="demo-note">預覽模式・商品與顏色為範例，送出不會建立正式預購。</p>' : ''
     if (state==='new' || state==='loading') return heading + '<div class="notice" role="status">正在讀取商品…</div></section>'
     if (state==='error') return heading + '<div class="notice" role="alert">目前無法取得商品。 <button class="button secondary" type="button" data-merch-retry>重新讀取</button></div></section>'
@@ -665,5 +761,5 @@ export function createMerch({ isDemo, request, escape, update }) {
     drafts.clear()
     update()
   }
-  return { load, markup, updateTotal, submit, reset, leave: () => { dockObserver?.disconnect(); revision += 1; viewer?.dialog.close() } }
+  return { openShare, load, markup, updateTotal, submit, reset, leave: () => { shareDialog?.close(); dockObserver?.disconnect(); revision += 1; viewer?.dialog.close() } }
 }

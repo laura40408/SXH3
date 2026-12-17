@@ -27,7 +27,7 @@ import { createMerch } from './merch.js'
   const initialRoute = isForm && settings.view === 'merch' ? 'merch' :
     isForm && (settings.view === 'check-in' || runSuffix) ? 'check-in' + runSuffix : ''
   let route = readHash()
-  const merch = createMerch({ isDemo, request, escape, update: () => { if (route === 'merch') render() } })
+  const merch = createMerch({ isDemo, request, escape, drawQr, update: () => { if (route === 'merch') render() } })
   let runs = []
   let bashWishEnabled = isDemo
   let loading = true
@@ -292,7 +292,10 @@ import { createMerch } from './merch.js'
       } catch { run = null }
     }
     qrRun = loading || listError ? null : checkInPage || runDetail ? run : grouped.upcoming[0]
-    qrButton.disabled = !qrRun || !isOpen(qrRun)
+    qrButton.disabled = !merchPage && (!qrRun || !isOpen(qrRun))
+    qrButton.setAttribute('aria-label', merchPage ? '開啟小物預購 QR Code' : '開啟報到 QR Code')
+    if (merchPage) qrButton.removeAttribute('aria-controls')
+    else qrButton.setAttribute('aria-controls', 'check-in-qr')
     if (moveFocus && qrDialog.open) qrDialog.close()
     if (merchPage) {
       main.innerHTML = merch.markup()
@@ -311,13 +314,12 @@ import { createMerch } from './merch.js'
     }
   }
 
-  function drawQr(canvas, data) {
+  function drawQr(canvas, data, cell = 8) {
     const qr = globalThis.qrcode(0, 'M')
     qr.addData(data)
     qr.make()
     const count = qr.getModuleCount()
     const quiet = 4
-    const cell = 8
     canvas.width = canvas.height = (count + 2 * quiet) * cell
     const context = canvas.getContext('2d')
     context.fillStyle = '#fff'
@@ -331,6 +333,7 @@ import { createMerch } from './merch.js'
   }
 
   qrButton.addEventListener('click', () => {
+    if (route === 'merch') { merch.openShare(true); return }
     if (!qrRun || !isOpen(qrRun)) return
     const canvas = document.querySelector('#qr-image')
     const message = document.querySelector('#qr-message')
