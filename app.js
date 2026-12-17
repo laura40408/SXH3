@@ -174,7 +174,35 @@ import { createMerch } from './merch.js'
     return '<a href="' + escape(place) + '" target="_blank" rel="noopener noreferrer">開啟集合地點</a>'
   }
 
+  function runPhoto(run) {
+    if (!run.imageUrl) return ''
+    let url
+    try { url = new URL(run.imageUrl) } catch { return '' }
+    if (url.protocol !== 'https:' || url.username || url.password) return ''
+    let source = url.href
+    if (url.hostname === 'drive.google.com') {
+      const id = url.pathname.match(/^\/file\/d\/([\w-]+)/)?.[1] || url.searchParams.get('id')
+      if (!id || !/^[\w-]+$/.test(id)) return ''
+      const preview = new URL('https://drive.google.com/thumbnail')
+      preview.searchParams.set('id', id)
+      preview.searchParams.set('sz', 'w1800')
+      if (url.searchParams.has('resourcekey')) preview.searchParams.set('resourcekey', url.searchParams.get('resourcekey'))
+      source = preview.href
+    }
+    return '<a class="run-photo" href="' + escape(url.href) + '" target="_blank" rel="noopener noreferrer">' +
+      '<img src="' + escape(source) + '" referrerpolicy="no-referrer" decoding="async" alt="' + runLabel(run) + '活動圖片">' +
+      '<span>開啟原圖 ↗</span></a>'
+  }
+
+  main.addEventListener('error', event => {
+    if (!event.target.matches?.('.run-photo img')) return
+    const link = event.target.parentElement
+    event.target.remove()
+    link.querySelector('span').textContent = '無法顯示預覽，開啟原圖 ↗'
+  }, true)
+
   function runDetails(run, { featured = false, pageTitle = featured, showAction = true, showDetail = !pageTitle } = {}) {
+    const photo = pageTitle && !featured ? runPhoto(run) : ''
     const heading = pageTitle ? 'h1' : 'h2'
     const label = featured ? '下一次跑次' : ''
     const dateText = featured
@@ -194,8 +222,8 @@ import { createMerch } from './merch.js'
     return '<article class="run-card' + (featured ? ' featured-run' : '') + '">' +
       '<div class="run-title"><div>' + (label ? '<p class="eyebrow">' + label + '</p>' : '') + '<' + heading + '>' + runLabel(run) + '</' + heading + '></div>' +
       '<span class="run-status' + (isOpen(run) ? '' : ' past') + '">' + (isOpen(run) ? '開放報到' : '已結束') + '</span></div>' +
-      facts + '<div class="run-story"><p class="story-title">跑次介紹</p><p>' + value(run.story) + '</p></div>' +
-      (featured ? '' : action) + '</article>'
+      facts + (photo ? action + photo : '') + '<div class="run-story"><p class="story-title">跑次介紹</p><p>' + value(run.story) + '</p></div>' +
+      (featured || photo ? '' : action) + '</article>'
   }
 
   function statePanel(empty) {

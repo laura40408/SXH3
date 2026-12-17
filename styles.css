@@ -465,3 +465,12 @@ nav .nav-check { border-radius: .35rem; padding: .55rem .8rem; border: 1px solid
   .merch-page .page-heading h1 { font-size:clamp(1.28rem,7vw,1.9rem) }
   .share-shop { gap:.32rem; padding:.5rem .65rem }
 }
+
+.run-photo {
+  display: grid; justify-items: center; gap: .5rem; margin-top: 1rem;
+  padding: .6rem; background: #f5f7f2; border: 1px solid var(--line);
+  border-radius: .75rem; text-decoration: none; color: #305034;
+}
+.run-photo img { max-height: min(68vh, 42rem); width: auto; height: auto; border-radius: .4rem }
+.run-photo span { font-size: .9rem; font-weight: 700; text-decoration: underline; text-underline-offset: .2rem }
+.run-photo:hover { border-color: #637d51 }
