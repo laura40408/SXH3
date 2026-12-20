@@ -389,7 +389,7 @@ nav .nav-check { border-radius: .35rem; padding: .55rem .8rem; border: 1px solid
 .payment-cards small { display:block; font-weight:500; color:var(--muted) }
 .payment-cards input:checked + span { background:#eff7db; border-color:#456747; box-shadow:0 0 0 1px #456747 }
 .payment-cards input:focus-visible + span { outline:3px solid #547030; outline-offset:2px }
-.transfer-info { margin-top:.9rem; padding:.85rem; color:#203e2e; background:#f5f8ef; border:1px solid #d6dfd1; border-radius:.65rem; font-size:.93rem }
+.transfer-info, .linepay-info { margin-top:.9rem; padding:.85rem; color:#203e2e; background:#f5f8ef; border:1px solid #d6dfd1; border-radius:.65rem; font-size:.93rem }
 .transfer-number { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; margin-top:.35rem }
 .transfer-number strong { font-size:1.25rem; font-variant-numeric:tabular-nums; letter-spacing:.06em; user-select:all }
 .transfer-number button { min-height:2.75rem; padding:.45rem .8rem; border:0; border-radius:.5rem; background:#203e2e; color:var(--accent); font-weight:700 }

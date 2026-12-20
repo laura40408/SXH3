@@ -173,6 +173,7 @@ export function createMerch({ isDemo, request, escape, drawQr, update }) {
     const transfer = event.target.value === 'transfer'
     const paid = !!event.target.value
     form.querySelector('.transfer-info').hidden = !transfer
+    form.querySelector('[data-linepay-info]').hidden = field.value !== 'linepay'
     form.querySelector('[data-bank-status]').textContent = ''
     for (const [field, visible] of [['accountLast5', transfer], ['paymentDate', paid]]) {
       const input = form.elements.namedItem(field)
@@ -527,6 +528,7 @@ export function createMerch({ isDemo, request, escape, drawQr, update }) {
       '</div><div class="transfer-info" hidden><div>收款銀行　<strong>國泰世華銀行（013）</strong></div>' +
       '<div class="transfer-number"><strong data-bank-number>699511490107</strong>' +
       '<button type="button" data-copy-bank>複製帳號</button></div><small role="status" data-bank-status></small></div>' +
+      '<p class="linepay-info" data-linepay-info hidden>可以LinePay給SXH3 GM(Jack)或財務（）</p>' +
       '<p class="privacy">已付款請登記付款資料，本站不會扣款。<br>For payment records only. No charge will be made here.</p><div class="merch-contact">' +
       '<div class="form-field" hidden><label for="merch-account-last5">轉出帳號後五碼 · Last 5 digits</label>' +
       '<input id="merch-account-last5" name="accountLast5" type="text" inputmode="numeric" pattern="[0-9]{5}" autocomplete="off" maxlength="5" disabled></div>' +
