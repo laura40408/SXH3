@@ -172,6 +172,8 @@ export function createMerch({ isDemo, request, escape, drawQr, update }) {
     if (!field.matches('#merch-form [name=paymentMethod]')) return
     const transfer = event.target.value === 'transfer'
     const paid = !!event.target.value
+    form.querySelector('.transfer-info').hidden = !transfer
+    form.querySelector('[data-bank-status]').textContent = ''
     for (const [field, visible] of [['accountLast5', transfer], ['paymentDate', paid]]) {
       const input = form.elements.namedItem(field)
       input.closest('.form-field').hidden = !visible
@@ -498,12 +500,34 @@ export function createMerch({ isDemo, request, escape, drawQr, update }) {
     }).join('')
   }
 
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('#merch-form [data-copy-bank]')
+    if (!button) return
+    const panel = button.closest('.transfer-info')
+    const number = panel.querySelector('[data-bank-number]')
+    const status = panel.querySelector('[data-bank-status]')
+    try {
+      await navigator.clipboard.writeText(number.textContent)
+      status.textContent = '已複製收款帳號'
+    } catch {
+      const range = document.createRange()
+      range.selectNodeContents(number)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      status.textContent = '請手動複製收款帳號'
+    }
+  })
+
   function paymentFields() {
     return '<fieldset class="merch-payment"><legend>03　付款資訊 · Payment</legend><div class="payment-cards">' +
       [['', '稍後付款', 'Pay later'], ['transfer', '銀行轉帳', 'Transfer'], ['linepay', 'LINE Pay', '已付款']].map(([value,title,sub]) =>
         '<label><input type="radio" name="paymentMethod" value="' + value + '"' + (!value ? ' checked' : '') +
         '><span>' + title + '<small>' + sub + '</small></span></label>').join('') +
-      '</div><p class="privacy">已付款請登記付款資料，本站不會扣款。<br>For payment records only. No charge will be made here.</p><div class="merch-contact">' +
+      '</div><div class="transfer-info" hidden><div>收款銀行　<strong>國泰世華銀行（013）</strong></div>' +
+      '<div class="transfer-number"><strong data-bank-number>699511490107</strong>' +
+      '<button type="button" data-copy-bank>複製帳號</button></div><small role="status" data-bank-status></small></div>' +
+      '<p class="privacy">已付款請登記付款資料，本站不會扣款。<br>For payment records only. No charge will be made here.</p><div class="merch-contact">' +
       '<div class="form-field" hidden><label for="merch-account-last5">轉出帳號後五碼 · Last 5 digits</label>' +
       '<input id="merch-account-last5" name="accountLast5" type="text" inputmode="numeric" pattern="[0-9]{5}" autocomplete="off" maxlength="5" disabled></div>' +
       '<div class="form-field" hidden><label for="merch-payment-date">付款日期 · Payment date</label>' +
