@@ -251,6 +251,72 @@ export function createMerch({ isDemo, request, escape, drawQr, update }) {
       '<div class="merch-description-copy">' + copy + '</div></details>'
   }
 
+  let saleTimer
+
+  function salePanel(product, index) {
+    if (!product.saleStartDate && !product.saleEndDate) return ''
+    return '<section class="sale-panel" data-sale="' + index + '" aria-label="預購期間">' +
+      '<div class="sale-row"><strong></strong><span role="timer"></span></div><div class="sale-dates"></div></section>'
+  }
+
+  function saleTime(value, end) {
+    if (!value) return end ? Infinity : -Infinity
+    if (value.length === 10) return Date.parse(value + 'T00:00:00+08:00') + (end ? 86400000 : 0)
+    return Date.parse(value.replace(' ', 'T') + '+08:00')
+  }
+
+  function saleLabel(value) {
+    return value.replaceAll('-', '/') + (value.length === 10 ? ' 23:59:59' : '')
+  }
+
+  function countdown(ms) {
+    const seconds = Math.ceil(ms / 1000)
+    const two = value => String(Math.floor(value) % 60).padStart(2, '0')
+    return Math.floor(seconds / 86400) + ' 天 ' + String(Math.floor(seconds / 3600) % 24).padStart(2, '0') +
+      ':' + two(seconds / 60) + ':' + two(seconds)
+  }
+
+  function startSaleTimers() {
+    clearTimeout(saleTimer)
+    const panels = Array.from(document.querySelectorAll('#merch-form [data-sale]'), panel => {
+      const { saleStartDate, saleEndDate } = catalog[Number(panel.dataset.sale)]
+      const start = saleTime(saleStartDate, false)
+      const end = saleTime(saleEndDate, true)
+      const dates = panel.querySelector('.sale-dates')
+      if (start < end) {
+        if (saleStartDate) dates.textContent = '預購開始　' + saleStartDate.replaceAll('-', '/') + (saleStartDate.length === 10 ? ' 00:00' : '')
+        if (saleEndDate) {
+          const line = document.createElement('div')
+          line.textContent = '預購截止　' + saleLabel(saleEndDate)
+          dates.append(line)
+        }
+      }
+      return { panel, start, end, label: panel.querySelector('strong'), timer: panel.querySelector('[role=timer]') }
+    })
+    function tick() {
+      const now = Date.now()
+      let active = false
+      for (const { panel, start, end, label, timer } of panels) {
+        if (!panel.isConnected) continue
+        const phase = !(start < end) ? 'invalid' : now < start ? 'before' : now >= end ? 'ended' : 'open'
+        const target = phase === 'before' ? start : end
+        const counting = (phase === 'before' || phase === 'open') && Number.isFinite(target)
+        if (panel.dataset.phase !== phase) {
+          panel.dataset.phase = phase
+          label.textContent = phase === 'invalid' ? '預購日期待確認' : phase === 'ended' ? '預購已截止' :
+            phase === 'before' ? '開賣倒數' : counting ? '預購倒數' : '預購中'
+          timer.hidden = !counting
+        }
+        if (counting) {
+          active = true
+          timer.textContent = countdown(target - now)
+        }
+      }
+      if (active) saleTimer = setTimeout(tick, 1000 - Date.now() % 1000)
+    }
+    tick()
+  }
+
   function card(product, index, startingSku) {
     const personalized = product.engraving || product.colors?.length
     const canOrder = !personalized || product.colors?.length > 0
@@ -260,7 +326,7 @@ export function createMerch({ isDemo, request, escape, drawQr, update }) {
       '<div class="merch-art merch-art-' + index % 3 + '" aria-hidden="true"><span>SXH3</span><small>' + escape(product.sku) + '</small></div>'
     return '<article class="merch-product' + (hasGallery ? ' has-customizations' : '') + '">' + art +
       '<div class="merch-product-body"><h2>' + escape(product.name) + '</h2><p class="merch-price">' +
-      priceLabel(product.price) + '</p>' + facts(product) +
+      priceLabel(product.price) + '</p>' + salePanel(product, index) + facts(product) +
       '<div class="merch-quantity">數量 · Qty<div class="cup-stepper"><button type="button" data-delta="-1" aria-label="減少數量"' +
       (initialQuantity ? '' : ' disabled') + '>−</button><input type="number" inputmode="numeric" min="0" max="10" step="1" value="' + initialQuantity + '" ' +
       'data-sku="' + escape(product.sku) + '" aria-label="' + escape(product.name) + '預購數量"' +
@@ -651,6 +717,7 @@ export function createMerch({ isDemo, request, escape, drawQr, update }) {
 
 
   function markup() {
+    clearTimeout(saleTimer)
     dockObserver?.disconnect()
     revision += 1
     const heading = '<section class="shell section merch-page"><div class="page-heading">' +
@@ -674,6 +741,7 @@ export function createMerch({ isDemo, request, escape, drawQr, update }) {
         ).join('') + '</ul>' : '') + '<button type="button" class="button secondary" data-merch-new>重新選購</button></div></section>'
     }
     if (catalog.length === 0) return heading + '<div class="notice">目前沒有開放預購的小物。</div></section>'
+    queueMicrotask(startSaleTimers)
     queueMicrotask(setupDock)
     orderId ??= newOrderId()
     const startingProduct = catalog.length === 1 ? catalog.find((product) => product.engraving && product.colors?.length) : undefined
@@ -787,5 +855,5 @@ export function createMerch({ isDemo, request, escape, drawQr, update }) {
     drafts.clear()
     update()
   }
-  return { openShare, load, markup, updateTotal, submit, reset, leave: () => { shareDialog?.close(); dockObserver?.disconnect(); revision += 1; viewer?.dialog.close() } }
+  return { openShare, load, markup, updateTotal, submit, reset, leave: () => { clearTimeout(saleTimer); shareDialog?.close(); dockObserver?.disconnect(); revision += 1; viewer?.dialog.close() } }
 }

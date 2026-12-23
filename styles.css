@@ -544,3 +544,16 @@ nav .nav-check { border-radius: .35rem; padding: .55rem .8rem; border: 1px solid
   .trail-context h2 { margin-top:.35rem }
   .trail-thumb { width:clamp(3.1rem,16vw,4.3rem) }
 }
+
+.sale-panel {
+  margin-top:.8rem; padding:.8rem 1rem; border-radius:.8rem;
+  background:#183c2e; color:#fff; font-variant-numeric:tabular-nums;
+}
+.sale-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.2rem .7rem }
+.sale-row strong { font-size:1rem }
+.sale-row [role=timer] { color:var(--accent); font-size:clamp(1.08rem,3vw,1.35rem); font-weight:800; white-space:nowrap }
+.sale-dates { font-size:.9rem; line-height:1.65 }
+.sale-dates:not(:empty) { margin-top:.45rem; padding-top:.45rem; border-top:1px solid #ffffff38 }
+.sale-panel:is([data-phase=ended],[data-phase=invalid]) { background:#edf1eb; color:#37483d }
+.sale-panel[data-phase=ended] .sale-dates { border-color:#c8d1c6 }
+@media(max-width:420px) { .sale-panel { padding:.7rem } }
